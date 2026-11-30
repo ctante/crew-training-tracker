@@ -64,7 +64,7 @@ export async function createTraineeAction(input: {
   storeId: string;
   startDate: string;
   language: string;
-  position: string;
+  position?: string;
   path: string;
 }) {
   try {

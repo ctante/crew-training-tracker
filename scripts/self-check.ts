@@ -1013,6 +1013,42 @@ Zed Unqualified,05207,Shift Manager,No
     await prisma.employee.delete({ where: { id: signOffEmployee.id } });
   }
 
+  const positionStore = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });
+  const rosterEmployee = await prisma.employee.create({
+    data: {
+      storeId: positionStore.id,
+      name: "Roster Position Person",
+      position: "BACKUP MAINTENANCE PERSON",
+      source: "manual",
+      active: true,
+    },
+  });
+  try {
+    const matchedId = await createTrainee({
+      name: "Roster Position Person",
+      storeId: positionStore.id,
+      startDate: "2026-11-01",
+      language: "en",
+      path: "SERVICE",
+    });
+    const matched = await prisma.trainee.findUniqueOrThrow({ where: { id: matchedId } });
+    assert.equal(matched.position, "Crew Person");
+    assert.equal(matched.employeeId, rosterEmployee.id);
+    const unmatchedId = await createTrainee({
+      name: "No Roster Match Person",
+      storeId: positionStore.id,
+      startDate: "2026-11-01",
+      language: "en",
+      path: "PRODUCTION",
+    });
+    const unmatched = await prisma.trainee.findUniqueOrThrow({ where: { id: unmatchedId } });
+    assert.equal(unmatched.position, "");
+    assert.equal(unmatched.employeeId, null);
+  } finally {
+    await prisma.trainee.deleteMany({ where: { name: { in: ["Roster Position Person", "No Roster Match Person"] } } });
+    await prisma.employee.delete({ where: { id: rosterEmployee.id } });
+  }
+
   const syncStore = await prisma.store.findFirstOrThrow({ orderBy: { number: "asc" } });
   const firstSync = await syncEmployeeSnapshot([
     { store: syncStore.number, employeeId: "self-check-1", name: "Sync Person", position: "Crew" },

@@ -4,17 +4,14 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createTraineeAction } from "@/app/actions";
 import { EmployeeNameField } from "@/components/employee-name-field";
-import { PositionSelect } from "@/components/position-select";
 import { fieldClass, primaryButton } from "@/components/ui";
 
 export function NewTraineeForm({
   stores,
   today,
-  positions,
 }: {
   stores: { id: string; number: string; name: string }[];
   today: string;
-  positions: string[];
 }) {
   const router = useRouter();
   const [error, setError] = useState("");
@@ -33,7 +30,6 @@ export function NewTraineeForm({
             storeId: String(form.get("storeId") || ""),
             startDate: String(form.get("startDate") || ""),
             language: String(form.get("language") || ""),
-            position: String(form.get("position") || ""),
             path: String(form.get("path") || ""),
           });
           if ("error" in result && result.error) {
@@ -54,10 +50,6 @@ export function NewTraineeForm({
             </option>
           ))}
         </select>
-      </label>
-      <label className="text-sm font-semibold">
-        Position
-        <PositionSelect name="position" positions={positions} required />
       </label>
       <label className="text-sm font-semibold">
         Start date
@@ -85,7 +77,7 @@ export function NewTraineeForm({
         {pending ? "Adding" : "Create schedule"}
       </button>
       <p className="text-sm text-ink/60">
-        Foundation is included for everyone. Service or Production is the rest of this schedule. The other section stays saved and hidden.
+        Foundation is included for everyone. Service or Production is the rest of this schedule. The other section stays saved and hidden. Position comes from the roster when the name matches one person. Maintenance is saved as Crew Person.
       </p>
     </form>
   );
