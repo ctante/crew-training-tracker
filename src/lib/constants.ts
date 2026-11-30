@@ -56,10 +56,40 @@ const TRAINER_POSITION_ALIASES: Record<string, (typeof TRAINER_POSITION_ORDER)[n
   gm: "General Manager",
 };
 
+export const DEVELOPMENT_POSITIONS = [
+  { label: "Gen Mgr", es: "Gerente general", value: "General Manager" },
+  { label: "Asst Mgr", es: "Gerente asistente", value: "Assistant Manager" },
+  { label: "Shift Mgr", es: "Gerente de turno", value: "Shift Manager" },
+  { label: "Area Mgr", es: "Gerente de área", value: "Area Manager" },
+  { label: "Crew Trainer", es: "Entrenador de equipo", value: "Crew Trainer" },
+] as const;
+
+export const MAPPED_POSITIONS = [
+  "Area Manager",
+  "Assistant Manager",
+  "Cert. Swing Mgr.",
+  "Crew Person",
+  "Crew Trainer",
+  "Department Manager",
+  "General Manager",
+  "Shift Manager",
+] as const;
+
+export const TRAINER_MANAGER_LABEL = {
+  en: "Trainer / Manager",
+  es: "Entrenador / Gerente",
+} as const;
+
 export function canonicalTrainerPosition(position: string): string {
   const key = position.trim().toLowerCase();
   if (!key) return "";
   return TRAINER_POSITION_ALIASES[key] ?? position.trim();
+}
+
+export function developmentPosition(position: string): (typeof DEVELOPMENT_POSITIONS)[number]["value"] | null {
+  const canonical = canonicalTrainerPosition(position);
+  const match = DEVELOPMENT_POSITIONS.find((item) => item.value === canonical);
+  return match?.value ?? null;
 }
 
 export function trainerPositionRank(position: string): number {

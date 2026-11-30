@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { TraineeSearch } from "@/components/trainee-search";
+import { CollapsibleSections } from "@/components/collapsible-sections";
+import { InactiveToggle } from "@/components/inactive-toggle";
 import { Flag, PageHeader } from "@/components/ui";
 import { languageName } from "@/lib/constants";
+import { access } from "@/lib/access";
 import { getDashboard } from "@/lib/data";
 import { one, storeLabel, withParams } from "@/lib/format";
 
@@ -18,7 +21,9 @@ export default async function TraineesPage({
   const params = await searchParams;
   const list = one(params.list) || "progress";
   const query = one(params.q);
-  const data = await getDashboard({ status: "all", query });
+  const who = await access();
+  const showInactive = who.role === "admin" && one(params.inactive) === "1";
+  const data = await getDashboard({ status: "all", query, showInactive });
   const rows = data.rows.filter((row) => {
     if (list === "all") return true;
     if (list === "done") return row.scheduleComplete;
@@ -41,11 +46,16 @@ export default async function TraineesPage({
         title="Trainees"
         description="In progress is anyone who has not finished Foundation plus every path they have. Completed means those sections are all done."
         actions={
-          <Link href="/trainees/new" className="inline-flex min-h-11 items-center rounded-full bg-brick px-4 text-sm font-semibold text-white">
-            Add trainee
-          </Link>
+          data.canManageTrainees ? (
+            <Link href="/trainees/new" className="inline-flex min-h-11 items-center rounded-full bg-brick px-4 text-sm font-semibold text-white">
+              Add Trainee
+            </Link>
+          ) : null
         }
       />
+      <div className="mb-3">
+        <InactiveToggle admin={who.role === "admin"} on={showInactive} path="/trainees" query={{ q: query, list: list === "progress" ? "" : list }} />
+      </div>
       <div className="mb-4 max-w-xs">
         <Suspense fallback={null}>
           <TraineeSearch />
@@ -70,19 +80,19 @@ export default async function TraineesPage({
           </Link>
         ))}
       </div>
-      <div className="space-y-6">
-        {groups.map(({ store, rows }) => (
-          <section key={store.id}>
-            <h2 className="font-display text-2xl">
-              {storeLabel(store.number)}
-              <span className="ml-2 text-base text-ink/50">{rows.length}</span>
-            </h2>
-            {store.gmNames.length > 0 ? (
-              <p className="text-sm text-ink/60">GM {store.gmNames.join(", ")}</p>
-            ) : (
-              <p className="text-sm text-ink/60">No GM listed yet.</p>
-            )}
-            <ul className="mt-2 divide-y divide-line overflow-hidden rounded-3xl border border-line bg-card">
+      <CollapsibleSections
+        sections={groups.map(({ store, rows }) => ({
+          id: store.id,
+          title: storeLabel(store.number),
+          count: `${rows.length} trainee${rows.length === 1 ? "" : "s"}`,
+          body: (
+            <>
+              {store.gmNames.length > 0 ? (
+                <p className="mb-2 text-sm text-ink/60">GM {store.gmNames.join(", ")}</p>
+              ) : (
+                <p className="mb-2 text-sm text-ink/60">No GM listed yet.</p>
+              )}
+              <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line">
               {rows.length === 0 ? (
                 <li className="px-4 py-3 text-sm text-ink/60">No trainees at this restaurant.</li>
               ) : (
@@ -105,9 +115,10 @@ export default async function TraineesPage({
                 ))
               )}
             </ul>
-          </section>
-        ))}
-      </div>
+            </>
+          ),
+        }))}
+      />
     </div>
   );
 }

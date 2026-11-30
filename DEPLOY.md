@@ -1,6 +1,12 @@
 # Deploy Individual Training System (ITS) on Vercel
 
-The live site is the GitHub repo `ctante/crew-training-tracker`, branch `main`. Vercel builds that branch. The person using ITS only needs the site URL and the team password. The repository name, Vercel project, and site URL stay as they are.
+The live site is the GitHub repo `ctante/crew-training-tracker`, branch `main`, at https://mcd-its.vercel.app. Vercel builds that branch for production. The person using ITS only needs that URL and the team password. The repository name and Vercel project stay as they are.
+
+The beta site is branch `beta` at https://crew-training-tracker.vercel.app. New pull requests target `beta`. Merge `beta` into `main` only when promoting to the live restaurants. The beta site shows a BETA / TEST SITE banner because `NEXT_PUBLIC_BETA=1` is set as a Preview variable for the `beta` branch only.
+
+Beta uses its own Neon database. The Neon connection creates a database branch for Preview deployments only, and Production stays on the live branch. Before migrations run, a beta build checks the database host. If that host is the live production branch, the build stops and does not migrate or seed.
+
+The weekly roster sync is retired. People are added under Admin, then Trainer / Manager. The old sync address must not be pointed at the beta site.
 
 ## 1. Create the Vercel project
 
@@ -45,7 +51,7 @@ npm run build
 which runs:
 
 ```bash
-prisma migrate deploy && tsx prisma/seed.ts && next build
+node scripts/assert-beta-db.mjs && prisma migrate deploy && tsx prisma/seed.ts && next build
 ```
 
 The migration creates the tables. The seed adds the 10 restaurants and the English and Spanish module catalog with Campus links. It does not add sample trainees or sample trainers unless `SEED_SAMPLE_DATA=true` and the database has no trainees yet. Running the build again does not duplicate restaurants or modules, and it does not erase people you add later.
@@ -82,35 +88,9 @@ A trainee who finishes Foundation and their first path can add the other path fr
 
 ## Weekly roster sync
 
-`POST /api/sync/roster` accepts the same CSV as Admin → Trainer roster. The header row is `Name, Store, Position, Qualified`. Qualified can be Yes or No. A file without Qualified treats every row as qualified.
+The Google Development Report is no longer the roster. Add people under Admin, then Trainer / Manager.
 
-Send the file as the raw request body. Authorize it with:
-
-```http
-Authorization: Bearer <SYNC_TOKEN>
-```
-
-Set `SYNC_TOKEN` yourself in Vercel for Production (and Preview, if a scheduler will call those URLs). Use a long random string. Do not reuse `APP_PASSWORD` or `SESSION_SECRET`. If `SYNC_TOKEN` is missing, the endpoint returns `503` and does not change the roster.
-
-A matching name at that restaurant is updated. A new name is added. A person from an earlier roster file who is missing from this file is marked inactive and hidden from trainer dropdowns. They are not deleted. People added by hand on the Admin page stay as they are.
-
-Success response:
-
-```json
-{
-  "ok": true,
-  "rowsRead": 12,
-  "added": 2,
-  "updated": 8,
-  "deactivated": 1,
-  "skipped": 0,
-  "issues": []
-}
-```
-
-`issues` lists rows that could not be read or restaurants that are not in the tracker. A missing or wrong token returns `401`. An empty body or a file without Name and Store columns returns `400`.
-
-Admin → Trainer roster shows `Last roster sync: <date and time ET>, X added, Y deactivated`.
+`POST /api/sync/roster` is still in place so an old script does not have to be rewritten before it stops. It checks `Authorization: Bearer <SYNC_TOKEN>` the same way as before. A missing token returns `503`. A wrong token returns `401`. A valid token returns `ok: true` and `retired: true`, and does not add, update, or deactivate anyone.
 
 ## What fails on the first deploy
 
@@ -118,5 +98,6 @@ Admin → Trainer roster shows `Last roster sync: <date and time ET>, X added, Y
 - **`DATABASE_URL_UNPOOLED` is actually the pooled string.** Migrations can fail with a prepared-statement or advisory-lock error. Use the Neon connection string whose host does not contain `-pooler`.
 - **The Vercel project build command was changed to `next build`.** Tables are never created, and the first page load errors. Set the build command back to `npm run build`.
 - **`APP_PASSWORD` or `SESSION_SECRET` missing.** The build still succeeds. The sign-in page says access is not configured. Add both variables and redeploy, or add them and open the site again. A new deployment is only required if the variables were missing at runtime and the function cached the empty value; adding them in the dashboard and redeploying is the reliable step.
+- **A beta build says it is pointed at the production database.** The Neon preview branch was not used. Leave that deployment failed. Turn Create Database Branch For Deployment back to Preview only, then redeploy `beta`. Do not point the beta site at the live database to get past the check.
 - **Neon is still waking up.** The free database sleeps. The first build or first visit can be slow. Run the deploy again if the migration times out once.
 - **Sample people are missing.** That is expected. Leave `SEED_SAMPLE_DATA` unset. Add real trainees from the site, or set the flag on an empty database and redeploy once if you want the fictional set.

@@ -20,6 +20,35 @@ Open http://localhost:3000 and sign in with `APP_PASSWORD`.
 
 Production deployment is in `DEPLOY.md`. The shared password and session secret are set on Vercel, and sample people are left off the live site.
 
+## Live site and beta site
+
+The restaurants use the live site: https://mcd-its.vercel.app. That address follows the `main` branch and the live database.
+
+Ongoing development uses the beta site: https://crew-training-tracker.vercel.app. That address follows the long-lived `beta` branch and a separate database copied from live. A yellow-red banner reading **BETA / TEST SITE** is shown only there, from the `NEXT_PUBLIC_BETA` flag set on that branch.
+
+New work opens a pull request into `beta`. When Chris says to promote, merge `beta` into `main`. That updates the live site. Do not open routine work against `main`.
+
+The weekly Google roster sync is retired. People are added under Admin, then Trainer / Manager. `POST /api/sync/roster` is still there and still checks its token, but it does not change the roster.
+
+## Users
+
+Admin, then Users, holds individual accounts. Each account has a name, a username or email, a password an admin sets, a role, restaurants, and active or inactive. The password is stored hashed and is not shown again. Deactivating someone or setting a new password signs them out. The list shows the last sign-in.
+
+Roles start with these permissions. An admin can change any box for one person. A box that differs from the role is marked Override, and Reset to role defaults clears that. Only an admin can turn on Manage users, Manage modules, Manage roster and import, Manage store logins, or View other stores. Role defaults for User, Manager, and Supervisor can be edited under Admin, then Role defaults. Admins always keep every permission as the role starting point. The last active Admin cannot be deactivated or demoted.
+
+- **User** signs off modules for one restaurant. A restaurant password becomes a User whose username is the restaurant number. People can still leave the username blank and enter that password.
+- **Manager** can also schedule sessions, add trainees, and run reports for one restaurant.
+- **Supervisor** can do that across the assigned restaurants, and can manage Managers and Users for those restaurants.
+- **Admin** can do everything, including modules, the roster, import, and store logins. The admin password still signs in with the username left blank.
+
+A person only sees the restaurants on the account. Reports, the board, the schedule, and the development week follow that limit on the server.
+
+## Development
+
+Development is the weekly sheet for managers and crew trainers, and it is now the roster. Weeks run Monday through Sunday and are labeled like Week of 11/23-11/29. The first view shows people who have hours, a development activity, or comments. If the current week has none, the page opens the latest week that already has work, or the next week that has work. Edit lists every active person on the roster. Show everyone does that without editing. Someone with Edit development and Manage roster can add a person, change the name, restaurant, or position, or remove them. Removing keeps past weeks and training history. The same name cannot be added twice at one restaurant. Hours are a dropdown from 0.5 to 10. Development Activity is a dropdown an admin maintains under Admin, then Development Activity, and the choices stay in alphabetical order. The Spanish label is Actividad de desarrollo. New trainers and managers are added under Admin, then Trainer / Manager. Add work records hours or an activity for someone already on the roster. Comments stay free text. Copy last week carries the previous week forward. Download CSV uses Employee, Restaurant, Position, Training Hours Needed, Development Activity, Comments.
+
+Managers and supervisors can view it. Admins can edit it, and can grant Edit development to someone else. An admin can also import a CSV of those columns into the week on screen. That import is the way to load a sheet onto the live site later. A beta deploy loads the bundled sheet by itself. A production deploy does not.
+
 The database is only touched through `src/lib/data.ts`. Neon hosts use the Neon serverless driver. Any other Postgres URL uses Prisma's standard client.
 
 ## What is on each page
@@ -42,15 +71,11 @@ In the sheets, the Trainer column is a dropdown fed by the Development Report ro
 
   Sheet abbreviations such as `Gen Mgr`, `Asst Mgr`, `Shift Mgr`, and `Area Mgr` sort into those same groups. Anything else sorts after them.
 
-- Upload a roster at `/admin/roster` with columns `Name`, `Store`, `Position`, `Qualified` (`Yes` or `No`). `Store` can be `05207` or `5207`. If the Qualified column is missing, every row is qualified.
-- The file is the roster for the restaurants it names. People previously imported from a Development Report at those restaurants, and missing from the new file, are marked not qualified. Sample trainers are kept unless a row matches their name.
+- Add a person under Admin, then Trainer / Manager. The positions are Gen Mgr, Asst Mgr, Shift Mgr, Area Mgr, and Crew Trainer. Each one is a qualified trainer at that restaurant.
+- Removing a person hides them from the roster and from trainer dropdowns. Their past development weeks and assigned sessions stay.
 - Orientation remains available on the first module as a label.
 
-### Google Sheets hook
-
-CSV upload and a future sheet sync both implement `DevelopmentReportSource` in `src/lib/roster/source.ts`. Neither implementation writes to the database. `syncDevelopmentReport` in `src/lib/data.ts` is the writer.
-
-`src/lib/roster/google-sheets.ts` is the plug-in point. It currently reads a published CSV from `DEVELOPMENT_REPORT_CSV_URL`. Replace `pull()` there with a Sheets API call and keep the same return shape (`name`, `storeNumber`, `position`, `qualified`). The Admin roster page has a Sync button that calls this adapter.
+The old weekly sheet sync is not used. `POST /api/sync/roster` answers without writing. Admin, then Trainer roster, only lists the people already on the roster.
 
 ## Sample data
 
@@ -66,6 +91,46 @@ Every sample person uses the last name Sample. Each restaurant has six qualified
 A single trainee tab exports as `Module, Time, Videos, Credit, Date, Trainer, Completed`. Dates use the sheet’s long form (`Wednesday, November 4, 2026`). Completed is `TRUE` or `FALSE`.
 
 The all-restaurant export adds store, trainee, language, position, start date, status, section, completed date, and notes. Duplicate module names (Fries, Hashbrowns, the assembly rows) match on name plus time.
+
+## Employee roster sync
+
+`POST /api/roster/sync` replaces the people at the restaurants included in the body. Authorize it with `Authorization: Bearer <SYNC_TOKEN>`. The token is not written to logs. A missing token returns 503. A wrong token returns 401.
+
+Send either a JSON array or the MyQSRSoft CSV. For the CSV, post the file as the body with `Content-Type: text/csv` and this header:
+
+```csv
+Store,Name,Job Title
+05207,Alex Rivera,PRIMARY MAIN. PERSON
+```
+
+The position column may also be named `Position`, `Primary Job Title`, `Job Title Code Description`, or `Primary Job Title Code Description`. The store column may be `Store`, `Store #`, `Location`, or `Restaurant`. The name may be `Name`, `Employee Name`, or separate `First Name` and `Last Name` columns. If the position column is missing, the import stops and leaves existing titles alone. A blank position cell does not erase a title that is already saved.
+
+`PRIMARY MAIN. PERSON` and `BACKUP MAINTENANCE PERSON` are stored as `Crew Person`. Other job titles are stored in Title Case, such as `Cert. Swing Mgr.` The file is the active roster. Anyone at those restaurants who is missing from it is marked inactive. There is no employee id in this file, so people match on the restaurant plus the name.
+
+Or send a JSON array. Each object is one employee:
+
+```json
+[
+  { "store": "05207", "employeeId": "qsr-1001", "name": "Alex Rivera", "position": "Crew" },
+  { "store": "05207", "name": "Jordan Lee", "position": "Shift Mgr" }
+]
+```
+
+`store` is the restaurant number. `name` is required. `employeeId` and `position` are optional. A person with `employeeId` matches that id at the restaurant, or a row at that restaurant with the same name and no id yet. Otherwise the match is the restaurant plus the name, ignoring case and extra spaces.
+
+A confident name match in the same restaurant links a manual employee, an unlinked trainee, or an unlinked trainer and copies the roster name and position. `corrected` is how many of those matches were applied. Ambiguous names are left unchanged.
+
+People already there are updated. A person who was inactive and appears again is reactivated. A new name is added. Anyone at those restaurants who is missing from the array is marked inactive and is not deleted. Restaurants that are absent from the array are left alone. Unknown restaurant numbers are ignored.
+
+```json
+{ "ok": true, "added": 1, "updated": 1, "deactivated": 0, "reactivated": 0, "corrected": 0 }
+```
+
+The beta database starts with an empty Employee table. Existing trainees and trainers are linked only when one employee at that restaurant has the same normalized name. If two employees share a name, nobody is linked from that name, and unlinked people stay visible.
+
+## Conventions
+
+Grouped lists and long lists start collapsed. Each header shows a count. Expand all and Collapse all sit above the list. Print still shows the contents. New grouped lists follow the same pattern.
 
 ## Assumptions
 

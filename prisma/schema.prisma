@@ -8,6 +8,24 @@ datasource db {
   directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
+model RosterCorrectionDismissal {
+  id          String   @id
+  dismissedAt DateTime
+}
+
+model RosterCorrection {
+  id          String   @id @default(cuid())
+  storeNumber String
+  kind        String
+  fromName    String
+  toName      String
+  position    String   @default("")
+  note        String   @default("")
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 model RosterSync {
   id           String   @id @default(cuid())
   source       String
@@ -30,6 +48,60 @@ model Store {
   updatedAt      DateTime  @updatedAt
   staff          Staff[]
   trainees       Trainee[]
+  employees      Employee[]
+  appUsers       AppUserStore[]
+  developmentWeeks DevelopmentWeek[]
+}
+
+model Employee {
+  id           String    @id @default(cuid())
+  storeId      String
+  store        Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  name         String
+  position     String    @default("")
+  active       Boolean   @default(true)
+  externalId   String?
+  source       String    @default("manual")
+  lastSyncedAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  trainees     Trainee[]
+  staff        Staff[]
+
+  @@unique([storeId, externalId])
+  @@index([storeId])
+  @@index([externalId])
+}
+
+model AppUser {
+  id             String         @id @default(cuid())
+  name           String
+  login          String         @unique
+  passwordHash   String
+  role           String
+  allStores      Boolean        @default(false)
+  active         Boolean        @default(true)
+  sessionVersion Int            @default(1)
+  lastSignedInAt DateTime?
+  permissionOverrides Json      @default("{}")
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  stores         AppUserStore[]
+}
+
+model RoleDefault {
+  role        String @id
+  permissions Json
+}
+
+model AppUserStore {
+  userId String
+  storeId String
+  user   AppUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  store  Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([userId, storeId])
+  @@index([storeId])
 }
 
 model Staff {
@@ -44,10 +116,49 @@ model Staff {
   rosterSource String          @default("manual")
   active       Boolean         @default(true)
   isSample     Boolean         @default(false)
+  employeeId   String?
+  employee     Employee?       @relation(fields: [employeeId], references: [id], onDelete: SetNull)
   createdAt    DateTime        @default(now())
   assignments  TraineeModule[]
+  developmentEntries DevelopmentEntry[]
 
   @@index([storeId])
+  @@index([employeeId])
+}
+
+model DevelopmentWeek {
+  id        String              @id @default(cuid())
+  storeId   String
+  store     Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  weekStart String
+  notes     String              @default("")
+  updatedAt DateTime            @updatedAt
+  entries   DevelopmentEntry[]
+
+  @@unique([storeId, weekStart])
+  @@index([weekStart])
+}
+
+model DevelopmentEntry {
+  id              String          @id @default(cuid())
+  weekId          String
+  week            DevelopmentWeek @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  staffId         String
+  staff           Staff           @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  hours           String          @default("")
+  trainingNeeded  String          @default("")
+  comments        String          @default("")
+
+  @@unique([weekId, staffId])
+  @@index([staffId])
+}
+
+model DevelopmentTask {
+  id        String @id @default(cuid())
+  label     String @unique
+  sortOrder Int
+
+  @@index([sortOrder])
 }
 
 model Module {
@@ -88,12 +199,15 @@ model Trainee {
   firstPathCompletedOn String?
   status               String          @default("ACTIVE")
   isSample  Boolean         @default(false)
+  employeeId String?
+  employee   Employee?       @relation(fields: [employeeId], references: [id], onDelete: SetNull)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
   modules   TraineeModule[]
 
   @@index([storeId])
   @@index([status])
+  @@index([employeeId])
 }
 
 model TraineeModule {

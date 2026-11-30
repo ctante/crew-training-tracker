@@ -1,8 +1,11 @@
 import Link from "next/link";
+import { CollapsibleSections } from "@/components/collapsible-sections";
+import { InactiveToggle } from "@/components/inactive-toggle";
 import { DateRangeFilters } from "@/components/date-range-filters";
 import { StoreMultiSelect } from "@/components/store-multi-select";
 import { PageHeader, ghostButton } from "@/components/ui";
 import { formatShortDate, many, one, storeLabel, withParams } from "@/lib/format";
+import { access } from "@/lib/access";
 import { getReports, type ReportKind } from "@/lib/reports";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +16,9 @@ const TABS: { id: ReportKind; label: string }[] = [
   { id: "completion", label: "Completion" },
   { id: "overdue", label: "Overdue" },
   { id: "trainers", label: "Trainers" },
-  { id: "time", label: "Time to complete" },
-  { id: "path", label: "Needs a path" },
-  { id: "modules", label: "By module" },
+  { id: "time", label: "Time to Complete" },
+  { id: "path", label: "Needs a Path" },
+  { id: "modules", label: "By Module" },
 ];
 
 export default async function ReportsPage({
@@ -28,12 +31,15 @@ export default async function ReportsPage({
   const requested = many(params.store);
   const entire = one(params.org) === "1" || requested.length === 0;
   const range = one(params.range) || "all";
+  const who = await access();
+  const showInactive = who.role === "admin" && one(params.inactive) === "1";
   const data = await getReports({
     storeNumbers: requested,
     entireOrg: entire,
     range,
     from: one(params.from),
     to: one(params.to),
+    showInactive,
   });
   const query = {
     report,
@@ -65,6 +71,9 @@ export default async function ReportsPage({
           </a>
         }
       />
+      <div className="mb-3">
+        <InactiveToggle admin={who.role === "admin"} on={showInactive} path="/reports" query={query} />
+      </div>
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
         {TABS.map((tab) => (
           <Link
@@ -86,6 +95,7 @@ export default async function ReportsPage({
             stores={data.stores}
             selected={data.selected}
             entireOrg={data.entireOrg}
+            allLabel={data.orgWide ? "Entire org" : "Your restaurants"}
             hidden={{ report, range: data.range === "all" ? "" : data.range, from: query.from, to: query.to }}
           />
         </div>
@@ -139,9 +149,9 @@ function renderReport(report: ReportKind, data: Awaited<ReturnType<typeof getRep
     return (
       <div className="space-y-6">
         <section>
-          <h2 className="font-display text-2xl">By restaurant</h2>
+          <h2 className="font-display text-2xl">By Restaurant</h2>
           <Table
-            headers={["Store", "Overdue sessions"]}
+            headers={["Store", "Overdue Sessions"]}
             rows={[
               ...data.overdueByStore.map((row) => [storeLabel(row.storeNumber), row.count]),
               [data.completionTotal.storeNumber, data.overdueTotal],
@@ -149,9 +159,9 @@ function renderReport(report: ReportKind, data: Awaited<ReturnType<typeof getRep
           />
         </section>
         <section>
-          <h2 className="font-display text-2xl">By trainer</h2>
+          <h2 className="font-display text-2xl">By Trainer</h2>
           <Table
-            headers={["Store", "Trainer", "Overdue sessions"]}
+            headers={["Store", "Trainer", "Overdue Sessions"]}
             rows={[
               ...data.overdueByTrainer.map((row) => [storeLabel(row.storeNumber), row.label, row.count]),
               [data.completionTotal.storeNumber, "Total", data.overdueTotal],
@@ -208,17 +218,19 @@ function renderReport(report: ReportKind, data: Awaited<ReturnType<typeof getRep
 function ModuleReport({ rows }: { rows: Awaited<ReturnType<typeof getReports>>["moduleRows"] }) {
   const sections = ["ORIENTATION", "FOUNDATION", "SERVICE", "PRODUCTION"] as const;
   return (
-    <div className="space-y-6">
-      {sections.map((section) => {
+    <CollapsibleSections
+      sections={sections.map((section) => {
         const items = rows.filter((row) => row.section === section);
         const title = items[0]?.sectionTitle ?? section;
-        return (
-          <section key={section}>
-            <h2 className="font-display text-2xl">{title}</h2>
-            {items.length === 0 ? (
-              <p className="mt-2 text-sm text-ink/60">No modules in this section yet.</p>
+        return {
+          id: section,
+          title,
+          count: `${items.length} module${items.length === 1 ? "" : "s"}`,
+          body:
+            items.length === 0 ? (
+              <p className="text-sm text-ink/60">No modules in this section yet.</p>
             ) : (
-              <div className="mt-2 space-y-2">
+              <div className="space-y-2">
                 {items.map((row) => (
                   <details key={`${row.section}-${row.sortOrder}`} className="rounded-3xl border border-line bg-card p-4">
                     <summary className="cursor-pointer">
@@ -229,16 +241,15 @@ function ModuleReport({ rows }: { rows: Awaited<ReturnType<typeof getReports>>["
                     </summary>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
                       <NameList title="Completed" names={row.completedNames} />
-                      <NameList title="Not completed" names={row.openNames} />
+                      <NameList title="Not Completed" names={row.openNames} />
                     </div>
                   </details>
                 ))}
               </div>
-            )}
-          </section>
-        );
+            ),
+        };
       })}
-    </div>
+    />
   );
 }
 

@@ -12,6 +12,9 @@
 
 # testing
 /coverage
+/tmp
+/scripts/help-videos/.cache
+/scripts/help-videos/.venv
 
 # next.js
 /.next/

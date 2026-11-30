@@ -8,9 +8,7 @@ import {
   createStaff,
   markModuleLinkOk,
   matchLogin,
-  previewDevelopmentReport,
   setStorePassword,
-  syncDevelopmentReport,
   addCatalogModule,
   addSecondPath,
   createTrainee,
@@ -32,10 +30,25 @@ import {
   updateTrainee,
   type SingleContext,
 } from "@/lib/data";
-import { requireAdmin } from "@/lib/access";
+import { access, loadRoleDefaults, requireAdmin } from "@/lib/access";
+import { effectivePermissions, isPermission, isUserRole, type Permission, type UserRole } from "@/lib/permissions";
+import {
+  addDevelopmentPerson,
+  addDevelopmentTask,
+  addDevelopmentWork,
+  copyDevelopmentWeek,
+  deactivateDevelopmentPerson,
+  importDevelopmentRows,
+  parseDevelopmentCsv,
+  removeDevelopmentTask,
+  renameDevelopmentTask,
+  restoreDevelopmentPerson,
+  saveDevelopmentWeek,
+  updateDevelopmentPerson,
+} from "@/lib/development";
+import { addEmployee, dismissRosterCorrections, importEmployeeCsv, setEmployeeActive, updateEmployee } from "@/lib/employees";
+import { matchUserLogin, resetUserPermissions, saveAppUser, saveRoleDefaults, type UserDraft } from "@/lib/users";
 import { prisma } from "@/lib/db";
-import { googleSheetsDevelopmentReportSource } from "@/lib/roster/google-sheets";
-import { csvDevelopmentReportSource } from "@/lib/roster/source";
 import { SESSION_COOKIE, createSessionToken, safeNextPath, sessionCookieOptions } from "@/lib/session";
 import { seedDatabase } from "@/lib/seed-run";
 
@@ -73,6 +86,7 @@ export async function updateTraineeAction(formData: FormData) {
       startDate: String(formData.get("startDate") || ""),
       status: String(formData.get("status") || "ACTIVE"),
       path: String(formData.get("path") || ""),
+      ...(formData.has("position") ? { position: String(formData.get("position") || "") } : {}),
     });
   } catch (error) {
     redirect(`/trainees/${id}?error=${encodeURIComponent(message(error))}`);
@@ -337,44 +351,240 @@ export async function commitImportAction(csv: string, single: SingleContext | nu
   }
 }
 
-export async function previewRosterAction(csv: string) {
-  try {
-    const preview = await previewDevelopmentReport(csv);
-    return { preview };
-  } catch (error) {
-    return { error: message(error) };
+function developmentReturn(formData: FormData, extra: Record<string, string>) {
+  if (String(formData.get("returnTo") || "") === "roster") {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(extra)) {
+      if (value) params.set(key, value);
+    }
+    const filterStore = String(formData.get("filterStore") || "");
+    const filterPosition = String(formData.get("filterPosition") || "");
+    if (filterStore && filterStore !== "all") params.set("store", filterStore);
+    if (filterPosition && filterPosition !== "all") params.set("position", filterPosition);
+    const text = params.toString();
+    return text ? `/admin/roster?${text}` : "/admin/roster";
   }
+  return developmentPath(
+    String(formData.get("week") || ""),
+    String(formData.get("returnStore") || ""),
+    String(formData.get("returnPosition") || ""),
+    extra,
+  );
 }
 
-export async function commitRosterAction(csv: string) {
+export async function addDevelopmentWorkAction(formData: FormData) {
+  const dueWeek = String(formData.get("dueWeek") || formData.get("week") || "");
+  const repeat = formData.get("repeat") === "1";
+  const weeks = repeat ? Number(formData.get("weeks") || 4) : 1;
   try {
-    const result = await syncDevelopmentReport(csvDevelopmentReportSource(csv));
-    refreshAll();
-    return { result };
+    await addDevelopmentWork({
+      staffId: String(formData.get("staffId") || ""),
+      weekStart: dueWeek,
+      hours: String(formData.get("hours") || ""),
+      trainingNeeded: String(formData.get("trainingNeeded") || ""),
+      comments: String(formData.get("comments") || ""),
+      weeks,
+    });
   } catch (error) {
-    return { error: message(error) };
+    redirect(developmentReturn(formData, { error: message(error) }));
   }
+  refreshAll();
+  const extra: Record<string, string> = { saved: repeat ? "weeks" : "work" };
+  if (repeat) extra.count = String(weeks);
+  redirect(
+    developmentPath(
+      dueWeek,
+      String(formData.get("returnStore") || ""),
+      String(formData.get("returnPosition") || ""),
+      extra,
+    ),
+  );
 }
 
-export async function syncGoogleRosterAction() {
+export async function addDevelopmentPersonAction(formData: FormData) {
   try {
-    const result = await syncDevelopmentReport(googleSheetsDevelopmentReportSource());
-    refreshAll();
-    return { result };
+    await addDevelopmentPerson({
+      storeId: String(formData.get("storeId") || ""),
+      name: String(formData.get("name") || ""),
+      position: String(formData.get("position") || ""),
+    });
   } catch (error) {
-    return { error: message(error) };
+    redirect(developmentReturn(formData, { error: message(error) }));
   }
+  refreshAll();
+  redirect(developmentReturn(formData, { saved: "added" }));
 }
 
-export async function signInAction(input: { password: string; nextPath: string }) {
+export async function updateDevelopmentPersonAction(formData: FormData) {
+  try {
+    await updateDevelopmentPerson(String(formData.get("id") || ""), {
+      storeId: String(formData.get("storeId") || ""),
+      name: String(formData.get("name") || ""),
+      position: String(formData.get("position") || ""),
+    });
+  } catch (error) {
+    redirect(developmentReturn(formData, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(developmentReturn(formData, { saved: "person" }));
+}
+
+export async function deactivateDevelopmentPersonAction(formData: FormData) {
+  try {
+    await deactivateDevelopmentPerson(String(formData.get("id") || ""));
+  } catch (error) {
+    redirect(developmentReturn(formData, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(developmentReturn(formData, { saved: "removed" }));
+}
+
+export async function restoreDevelopmentPersonAction(formData: FormData) {
+  try {
+    await restoreDevelopmentPerson(String(formData.get("id") || ""));
+  } catch (error) {
+    redirect(developmentReturn(formData, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(developmentReturn(formData, { saved: "restored" }));
+}
+
+function employeePath(formData: FormData, extra: Record<string, string>) {
+  const params = new URLSearchParams();
+  const store = String(formData.get("returnStore") || "");
+  const position = String(formData.get("returnPosition") || "");
+  const query = String(formData.get("returnQ") || "");
+  if (store && store !== "all") params.set("store", store);
+  if (position && position !== "all") params.set("position", position);
+  if (query) params.set("q", query);
+  if (formData.get("inactive") === "1") params.set("inactive", "1");
+  for (const [key, value] of Object.entries(extra)) {
+    if (value) params.set(key, value);
+  }
+  const text = params.toString();
+  return text ? `/admin/employees?${text}` : "/admin/employees";
+}
+
+export async function dismissRosterCorrectionsAction(formData: FormData) {
+  try {
+    await dismissRosterCorrections();
+  } catch (error) {
+    redirect(employeePath(formData, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(employeePath(formData, { saved: "dismissed" }));
+}
+
+export async function addEmployeeAction(formData: FormData) {
+  try {
+    await addEmployee({
+      storeId: String(formData.get("storeId") || ""),
+      name: String(formData.get("name") || ""),
+      position: String(formData.get("position") || ""),
+    });
+  } catch (error) {
+    redirect(employeePath(formData, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(employeePath(formData, { saved: "added" }));
+}
+
+export async function updateEmployeeAction(formData: FormData) {
+  try {
+    await updateEmployee(String(formData.get("id") || ""), {
+      storeId: String(formData.get("storeId") || ""),
+      name: String(formData.get("name") || ""),
+      position: String(formData.get("position") || ""),
+    });
+  } catch (error) {
+    redirect(employeePath(formData, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(employeePath(formData, { saved: "saved" }));
+}
+
+export async function deactivateEmployeeAction(formData: FormData) {
+  try {
+    await setEmployeeActive(String(formData.get("id") || ""), false);
+  } catch (error) {
+    redirect(employeePath(formData, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(employeePath(formData, { saved: "inactive" }));
+}
+
+export async function importEmployeesAction(formData: FormData) {
+  const file = formData.get("file");
+  let notice = "";
+  try {
+    if (!(file instanceof File)) throw new Error("Choose a CSV file.");
+    const result = await importEmployeeCsv(await file.text());
+    notice = `${result.added} added, ${result.updated} updated.`;
+  } catch (error) {
+    redirect(employeePath(formData, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(employeePath(formData, { saved: "imported", notice }));
+}
+
+export async function signInAction(input: { login?: string; password: string; nextPath: string }) {
   if (!process.env.APP_PASSWORD) return { error: "Access is not configured yet. Add APP_PASSWORD on the host." };
   if (!process.env.SESSION_SECRET) return { error: "Access is not configured yet. Add SESSION_SECRET on the host." };
+  const login = (input.login ?? "").trim();
+  const jar = await cookies();
+  const nextPath = safeNextPath(input.nextPath);
+  if (login) {
+    const match = await matchUserLogin(login, input.password);
+    if (!match) return { error: "That username or password does not match." };
+    jar.set(SESSION_COOKIE, await createSessionToken({ role: "user", userId: match.userId, version: match.version }), sessionCookieOptions());
+    const account = await prisma.appUser.findUnique({ where: { id: match.userId } });
+    const defaults = await loadRoleDefaults();
+    const permissions =
+      account && isUserRole(account.role) ? effectivePermissions(account.role, account.permissionOverrides, defaults) : null;
+    const opensAdmin = Boolean(
+      permissions && (permissions.users || permissions.modules || permissions.roster_import || permissions.store_logins),
+    );
+    redirect(!opensAdmin && nextPath.startsWith("/admin") ? "/" : nextPath);
+  }
   const match = await matchLogin(input.password);
   if (!match) return { error: "That password does not match." };
-  const jar = await cookies();
   jar.set(SESSION_COOKIE, await createSessionToken(match), sessionCookieOptions());
-  const nextPath = safeNextPath(input.nextPath);
-  redirect(match.role === "store" && nextPath.startsWith("/admin") ? "/" : nextPath);
+  redirect(match.role === "user" && nextPath.startsWith("/admin") ? "/" : nextPath);
+}
+
+export async function saveUserAction(input: UserDraft) {
+  try {
+    const who = await access();
+    const defaults = await loadRoleDefaults();
+    const id = await saveAppUser(who, input, defaults);
+    refreshAll();
+    return { id };
+  } catch (error) {
+    return { error: message(error) };
+  }
+}
+
+export async function resetUserPermissionsAction(userId: string) {
+  try {
+    const who = await access();
+    await resetUserPermissions(who, userId);
+    refreshAll();
+    return { ok: true as const };
+  } catch (error) {
+    return { error: message(error) };
+  }
+}
+
+export async function saveRoleDefaultsAction(input: { role: UserRole; permissions: Permission[] }) {
+  try {
+    const who = await access();
+    const permissions = input.permissions.filter(isPermission);
+    await saveRoleDefaults(who, input.role, permissions);
+    refreshAll();
+    return { ok: true as const };
+  } catch (error) {
+    return { error: message(error) };
+  }
 }
 
 export async function signOutAction() {
@@ -391,6 +601,94 @@ export async function setStorePasswordAction(formData: FormData) {
     redirect(`/admin/access?error=${encodeURIComponent(message(error))}#store-${storeId}`);
   }
   redirect(`/admin/access?saved=1#store-${storeId}`);
+}
+
+function developmentPath(week: string, store: string, position: string, extra?: Record<string, string>) {
+  const params = new URLSearchParams();
+  if (week) params.set("week", week);
+  if (store) params.set("store", store);
+  if (position) params.set("position", position);
+  for (const [key, value] of Object.entries(extra ?? {})) {
+    if (value) params.set(key, value);
+  }
+  const text = params.toString();
+  return text ? `/development?${text}` : "/development";
+}
+
+export async function saveDevelopmentAction(formData: FormData) {
+  const week = String(formData.get("week") || "");
+  const store = String(formData.get("store") || "");
+  const position = String(formData.get("position") || "");
+  try {
+    await saveDevelopmentWeek(week, formData);
+  } catch (error) {
+    redirect(developmentPath(week, store, position, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(developmentPath(week, store, position, { saved: "1" }));
+}
+
+export async function copyDevelopmentAction(formData: FormData) {
+  const week = String(formData.get("week") || "");
+  const store = String(formData.get("store") || "");
+  const position = String(formData.get("position") || "");
+  const numbers = String(formData.get("stores") || "").split(",").filter(Boolean);
+  try {
+    await copyDevelopmentWeek(week, numbers);
+  } catch (error) {
+    redirect(developmentPath(week, store, position, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(developmentPath(week, store, position, { saved: "1" }));
+}
+
+export async function importDevelopmentAction(formData: FormData) {
+  const week = String(formData.get("week") || "");
+  const store = String(formData.get("store") || "");
+  const position = String(formData.get("position") || "");
+  try {
+    const file = formData.get("file");
+    const csv = file instanceof File ? await file.text() : String(formData.get("csv") || "");
+    const rows = parseDevelopmentCsv(csv, week);
+    const result = await importDevelopmentRows(rows);
+    refreshAll();
+    const unmatched = result.unmatched.map((row) => `${row.storeNumber} ${row.name}`).slice(0, 12).join("; ");
+    const notice = `${result.entries} entries imported.${unmatched ? ` Unmatched: ${unmatched}` : ""}`;
+    redirect(developmentPath(week, store, position, { notice }));
+  } catch (error) {
+    redirect(developmentPath(week, store, position, { error: message(error) }));
+  }
+}
+
+export async function addDevelopmentTaskAction(formData: FormData) {
+  try {
+    await addDevelopmentTask(String(formData.get("label") || ""));
+  } catch (error) {
+    redirect(`/admin/development?error=${encodeURIComponent(message(error))}`);
+  }
+  refreshAll();
+  redirect("/admin/development?saved=1");
+}
+
+export async function renameDevelopmentTaskAction(formData: FormData) {
+  const id = String(formData.get("id") || "");
+  try {
+    await renameDevelopmentTask(id, String(formData.get("label") || ""));
+  } catch (error) {
+    redirect(`/admin/development?error=${encodeURIComponent(message(error))}`);
+  }
+  refreshAll();
+  redirect("/admin/development?saved=1");
+}
+
+export async function removeDevelopmentTaskAction(formData: FormData) {
+  try {
+    await removeDevelopmentTask(String(formData.get("id") || ""));
+  } catch (error) {
+    redirect(`/admin/development?error=${encodeURIComponent(message(error))}`);
+  }
+  refreshAll();
+  redirect("/admin/development?saved=1");
 }
 
 export async function resetSampleAction(formData: FormData) {

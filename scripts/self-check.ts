@@ -1,17 +1,56 @@
 import assert from "node:assert/strict";
 import { compareTrainers, trainerPositionRank } from "../src/lib/constants";
-import { addCatalogModule, addSecondPath, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getScheduledSessions, getTrainee, markModuleLinkOk, matchLogin, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
+import { addCatalogModule, addSecondPath, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getScheduledSessions, getTrainee, markModuleLinkOk, matchLogin, updateProgress, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
 import { getReports } from "../src/lib/reports";
+import { chooseDisplayName, linkEmployees, mapJobTitle, namesMatch, parseRosterCsv, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow } from "../src/lib/format";
+import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, importDevelopmentRows, mondayOf, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekLabel } from "../src/lib/development";
+import { CODE_ROLE_DEFAULTS, effectivePermissions, overridesFor, roleDefaults } from "../src/lib/permissions";
+import { saveAppUser } from "../src/lib/users";
 import { loadModuleSeeds } from "../src/lib/module-csv";
 import { inferPathChoice, summarize, trainingPaths } from "../src/lib/progress";
 import { parseDevelopmentReport } from "../src/lib/roster/parse";
 import { csvDevelopmentReportSource } from "../src/lib/roster/source";
 
 async function main() {
+  assert.equal(mapJobTitle("PRIMARY MAIN. PERSON"), "Crew Person");
+  assert.equal(mapJobTitle("BACKUP MAINTENANCE PERSON"), "Crew Person");
+  assert.equal(mapJobTitle("CERT. SWING MGR."), "Cert. Swing Mgr.");
+  assert.equal(mapJobTitle("CREW PERSON"), "Crew Person");
+  assert.equal(mapJobTitle("DEPT MGR III W/ CREW PUNCHES"), "Dept Mgr III W/ Crew Punches");
+  assert.equal(titleCasePersonName("Noris Cruz rodriguez"), "Noris Cruz Rodriguez");
+  assert.equal(titleCasePersonName("Walter Hook iii"), "Walter Hook III");
+  assert.equal(titleCasePersonName("Jameca Mcdougal"), "Jameca McDougal");
+  assert.equal(titleCasePersonName("Makenzie Mccracken"), "Makenzie McCracken");
+  assert.equal(titleCasePersonName("Maria de la Cruz"), "Maria de la Cruz");
+  assert.equal(titleCasePersonName("Blanca Antillon de burgos"), "Blanca Antillon de Burgos");
+  assert.equal(titleCasePersonName("Megan O'keeffe"), "Megan O'Keeffe");
+  assert.equal(titleCasePersonName("Bryan Camacho-arias"), "Bryan Camacho-Arias");
+  assert.equal(titleCasePersonName("William Long jr"), "William Long Jr");
+  assert.equal(titleCasePersonName("Jesus Tamayo macias"), "Jesus Tamayo Macias");
+  assert.equal(chooseDisplayName("Noris Cruz rodriguez", "Noris Cruz Rodriguez"), "Noris Cruz Rodriguez");
+  assert.equal(chooseDisplayName("Noris Cruz rodriguez", "Noris Cruz rodriguez"), "Noris Cruz Rodriguez");
+  const feed = parseRosterCsv("Store,Name,Job Title\n5207,Alex Rivera,PRIMARY MAIN. PERSON\n");
+  const qsr = parseRosterCsv("Store #,First Name,Last Name,Primary Job Title Code Description\n7276,Alex,Rivera,BACKUP MAINTENANCE PERSON\n");
+  assert.equal(qsr[0]?.name, "Alex Rivera");
+  assert.equal(qsr[0]?.position, "Crew Person");
+  assert.throws(() => parseRosterCsv("Store,Name\n5207,Alex Rivera\n"), /position column/);
+  assert.equal(feed[0]?.position, "Crew Person");
+  assert.equal(feed[0]?.store, "5207");
+  assert.equal(namesMatch("José García", "Jose Garcia"), true);
+  assert.equal(namesMatch("John Smith", "John Q Smith"), true);
+  assert.equal(namesMatch("Jon Smith", "Jonathan Smith"), true);
+  assert.equal(namesMatch("John Smith", "Jane Smith"), false);
+  const paired = uniqueNameMatches(
+    [{ name: "Jon Smith" }, { name: "Pat Lee" }],
+    [{ name: "Jonathan Smith" }, { name: "Patrick Lee" }, { name: "Patricia Lee" }],
+  );
+  assert.equal(paired.pairs.length, 1);
+  assert.equal(paired.pairs[0]?.right.name, "Jonathan Smith");
+  assert.equal(paired.ambiguous.some((row) => row.name === "Pat Lee"), true);
   const driveFile = parseModuleLinks("https://drive.google.com/file/d/abc123/view");
   assert.equal(driveFile.files[0]?.embed, "https://drive.google.com/file/d/abc123/preview");
   assert.equal(driveFile.files[0]?.href, "https://drive.google.com/file/d/abc123/view");
@@ -443,13 +482,18 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(withPassword.passwordHash?.includes("restaurant-pass-1"), false);
     assert.ok(withPassword.sessionVersion > versionBefore);
     const signedIn = await matchLogin("restaurant-pass-1");
-    assert.equal(signedIn?.role, "store");
-    if (signedIn?.role === "store") assert.equal(signedIn.storeId, storeA.id);
+    assert.equal(signedIn?.role, "user");
+    if (signedIn?.role === "user") {
+      const account = await prisma.appUser.findUnique({ where: { id: signedIn.userId }, include: { stores: true } });
+      assert.equal(account?.role, "USER");
+      assert.equal(account?.login, storeA.number);
+      assert.equal(account?.stores[0]?.storeId, storeA.id);
+    }
     await assert.rejects(() => setStorePassword(storeB.id, "restaurant-pass-1", "restaurant-pass-1"));
     await assert.rejects(() => setStorePassword(storeA.id, process.env.APP_PASSWORD ?? "", process.env.APP_PASSWORD ?? ""));
     await setStorePassword(storeA.id, "a", "a");
     const shortLogin = await matchLogin("a");
-    assert.equal(shortLogin?.role, "store");
+    assert.equal(shortLogin?.role, "user");
     await assert.rejects(() => setStorePassword(storeA.id, "", ""));
     await setStorePassword(storeA.id, "restaurant-pass-2", "restaurant-pass-2");
     const rotated = await prisma.store.findUniqueOrThrow({ where: { id: storeA.id } });
@@ -457,7 +501,111 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(await matchLogin("restaurant-pass-1"), null);
     const adminLogin = await matchLogin(process.env.APP_PASSWORD ?? "");
     assert.equal(adminLogin?.role, "admin");
+    assert.equal(roleDefaults("USER").sign_off, true);
+    assert.equal(roleDefaults("USER").schedule, false);
+    assert.equal(roleDefaults("MANAGER").schedule, true);
+    assert.equal(roleDefaults("MANAGER").reports, true);
+    assert.equal(roleDefaults("MANAGER").users, false);
+    assert.equal(roleDefaults("SUPERVISOR").users, true);
+    assert.equal(roleDefaults("SUPERVISOR").view_stores, true);
+    assert.equal(roleDefaults("SUPERVISOR").modules, false);
+    assert.equal(roleDefaults("ADMIN").store_logins, true);
+    const granted = effectivePermissions("USER", { schedule: true });
+    assert.equal(granted.schedule, true);
+    assert.deepEqual(overridesFor("USER", granted), { schedule: true });
+    const supervisor = {
+      role: "supervisor" as const,
+      userId: "supervisor-check",
+      name: "Supervisor Check",
+      storeIds: [storeA.id],
+      storeNumbers: [storeA.number],
+      permissions: roleDefaults("SUPERVISOR"),
+    };
+    const managerId = await saveAppUser(
+      supervisor,
+      {
+        name: "Manager Check",
+        login: "manager-check",
+        password: "manager-pass-check",
+        confirm: "manager-pass-check",
+        role: "MANAGER",
+        storeIds: [storeA.id],
+        active: true,
+        permissions: { ...roleDefaults("MANAGER"), users: true, modules: true },
+      },
+      CODE_ROLE_DEFAULTS,
+    );
+    const manager = await prisma.appUser.findUniqueOrThrow({ where: { id: managerId } });
+    const managerPermissions = effectivePermissions("MANAGER", manager.permissionOverrides, CODE_ROLE_DEFAULTS);
+    assert.equal(managerPermissions.users, false);
+    assert.equal(managerPermissions.modules, false);
+    assert.equal(managerPermissions.schedule, true);
+    await assert.rejects(() =>
+      saveAppUser(
+        supervisor,
+        {
+          name: "Admin Check",
+          login: "admin-check-user",
+          password: "admin-pass-check",
+          confirm: "admin-pass-check",
+          role: "ADMIN",
+          storeIds: [],
+          active: true,
+          permissions: roleDefaults("ADMIN"),
+        },
+        CODE_ROLE_DEFAULTS,
+      ),
+    );
+    const onlyAdmin = await saveAppUser(
+      { role: "admin", permissions: roleDefaults("ADMIN") },
+      {
+        name: "Only Admin",
+        login: "only-admin-check",
+        password: "only-admin-pass",
+        confirm: "only-admin-pass",
+        role: "ADMIN",
+        storeIds: [],
+        active: true,
+        permissions: roleDefaults("ADMIN"),
+      },
+      CODE_ROLE_DEFAULTS,
+    );
+    await assert.rejects(() =>
+      saveAppUser(
+        { role: "admin", permissions: roleDefaults("ADMIN") },
+        {
+          id: onlyAdmin,
+          name: "Only Admin",
+          login: "only-admin-check",
+          password: "",
+          confirm: "",
+          role: "USER",
+          storeIds: [storeA.id],
+          active: false,
+          permissions: roleDefaults("USER"),
+        },
+        CODE_ROLE_DEFAULTS,
+      ),
+    );
+    const row = await prisma.traineeModule.findFirst({ where: { traineeId: traineeB.id } });
+    assert.ok(row);
+    await assert.rejects(() =>
+      updateProgress(
+        {
+          traineeModuleId: row.id,
+          scheduledDate: row.scheduledDate === "2099-01-01" ? "2099-01-02" : "2099-01-01",
+          trainerValue: "",
+          completed: row.completed,
+          completedDate: row.completedDate ?? "",
+          notes: row.notes,
+        },
+        { role: "user", userId: "user-check", name: "User Check", storeId: storeB.id, storeNumber: storeB.number, permissions: roleDefaults("USER") },
+      ),
+    );
   } finally {
+    await prisma.appUser.deleteMany({
+      where: { login: { in: [storeA.number, storeB.number, "manager-check", "admin-check-user", "only-admin-check"] } },
+    });
     await prisma.store.update({ where: { id: storeA.id }, data: { passwordHash: null } });
     await prisma.store.update({ where: { id: storeB.id }, data: { passwordHash: null } });
   }
@@ -688,6 +836,120 @@ Zed Unqualified,05207,Shift Manager,No
       await prisma.module.update({ where: { id: row.id }, data: { sortOrder: row.sortOrder } });
     }
   }
+
+  assert.equal(mondayOf("2026-11-20"), "2026-11-16");
+  assert.equal(dueWeekLabel("2026-11-30"), "Week of Mon 11/30");
+  assert.equal(weekLabel("2026-11-23"), "Week of 11/23-11/29");
+  assert.equal(weekLabel("2026-11-30"), "Week of 11/30-12/06");
+  assert.equal(parseWeekLabel("Week of 11/30-12/06"), "2026-11-30");
+  assert.equal(convertHours("2+2").hours, "4");
+  assert.equal(convertHours("2.0").hours, "2");
+  assert.equal(convertHours("0.5").hours, "0.5");
+  assert.equal(convertHours("11").converted, false);
+  assert.equal(convertHours("Meet Rosa").converted, false);
+  assert.equal(preferredWeek("2026-11-16", ["2026-11-30", "2026-11-23"]), "2026-11-23");
+  assert.equal(preferredWeek("2026-11-23", ["2026-11-23", "2026-11-30"]), "2026-11-23");
+  assert.equal(preferredWeek("2026-12-07", ["2026-11-23", "2026-11-30"]), "2026-11-30");
+  assert.equal(preferredWeek("2026-11-16", []), "2026-11-16");
+  assert.deepEqual(sortTaskLabels(["Verification by Supervisor", "inventory", "Cash Audit", "ITS Training"]), [
+    "Cash Audit",
+    "inventory",
+    "ITS Training",
+    "Verification by Supervisor",
+  ]);
+  assert.equal(developmentHours("2+2"), 4);
+  assert.equal(developmentHours("3"), 3);
+  assert.equal(formatHourTotal(4), "4");
+  assert.equal(roleDefaults("USER").view_development, false);
+  assert.equal(roleDefaults("MANAGER").view_development, true);
+  assert.equal(roleDefaults("MANAGER").edit_development, false);
+  assert.equal(roleDefaults("ADMIN").edit_development, true);
+  const developmentStore = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });
+  const developmentPerson = await prisma.staff.create({
+    data: { storeId: developmentStore.id, name: "Development Check", position: "Shift Mgr", qualified: true, isTrainer: true },
+  });
+  try {
+    const first = await importDevelopmentRows([
+      { storeNumber: "05207", name: "Development Check", hours: "2+2", comments: "Inventory", weekStart: "2026-11-23" },
+    ]);
+    assert.equal(first.entries, 1);
+    assert.equal(first.unmatched.length, 0);
+    const again = await importDevelopmentRows([
+      { storeNumber: "05207", name: "Development Check", hours: "2+2", comments: "Inventory", weekStart: "2026-11-23" },
+    ]);
+    assert.equal(again.entries, 1);
+    assert.equal(await prisma.developmentEntry.count({ where: { staffId: developmentPerson.id } }), 1);
+    const missed = await importDevelopmentRows([
+      { storeNumber: "05207", name: "Nobody Development", hours: "1", comments: "Nope", weekStart: "2026-11-23" },
+    ]);
+    assert.equal(missed.entries, 0);
+    assert.equal(missed.unmatched[0]?.name, "Nobody Development");
+  } finally {
+    await prisma.developmentEntry.deleteMany({ where: { staffId: developmentPerson.id } });
+    await prisma.developmentWeek.deleteMany({ where: { storeId: developmentStore.id, weekStart: "2026-11-23" } });
+    await prisma.staff.delete({ where: { id: developmentPerson.id } });
+  }
+
+  const rosterPerson = await addDevelopmentPerson({
+    storeId: developmentStore.id,
+    name: "Roster Added",
+    position: "Gen Mgr",
+  });
+  try {
+    assert.equal(rosterPerson.position, "General Manager");
+    assert.equal(rosterPerson.isGm, true);
+    assert.equal(rosterPerson.isTrainer, true);
+    assert.equal(rosterPerson.qualified, true);
+    await assert.rejects(() =>
+      addDevelopmentPerson({ storeId: developmentStore.id, name: "  roster   added ", position: "Crew Trainer" }),
+    );
+    const otherStore = await prisma.store.findFirst({ where: { number: { not: "05207" } } });
+    assert.ok(otherStore);
+    const moved = await updateDevelopmentPerson(rosterPerson.id, {
+      storeId: otherStore.id,
+      name: "Roster Added",
+      position: "Shift Mgr",
+    });
+    assert.equal(moved.storeId, otherStore.id);
+    assert.equal(moved.isGm, false);
+    await deactivateDevelopmentPerson(rosterPerson.id);
+    assert.equal((await prisma.staff.findUniqueOrThrow({ where: { id: rosterPerson.id } })).active, false);
+    assert.equal(await prisma.staff.count({ where: { id: rosterPerson.id } }), 1);
+    await restoreDevelopmentPerson(rosterPerson.id);
+    assert.equal((await prisma.staff.findUniqueOrThrow({ where: { id: rosterPerson.id } })).active, true);
+  } finally {
+    await prisma.staff.delete({ where: { id: rosterPerson.id } });
+  }
+
+  const syncStore = await prisma.store.findFirstOrThrow({ orderBy: { number: "asc" } });
+  const firstSync = await syncEmployeeSnapshot([
+    { store: syncStore.number, employeeId: "self-check-1", name: "Sync Person", position: "Crew" },
+  ]);
+  assert.equal(firstSync.added, 1);
+  const secondSync = await syncEmployeeSnapshot([
+    { store: syncStore.number, employeeId: "self-check-2", name: "Other Sync", position: "Crew" },
+  ]);
+  assert.equal(secondSync.added, 1);
+  assert.equal(secondSync.deactivated, 1);
+  const thirdSync = await syncEmployeeSnapshot([
+    { store: syncStore.number, employeeId: "self-check-1", name: "Sync Person", position: "Crew" },
+    { store: syncStore.number, employeeId: "self-check-2", name: "Other Sync", position: "Crew" },
+  ]);
+  assert.equal(thirdSync.reactivated, 1);
+  const linkTrainee = await prisma.trainee.create({
+    data: { storeId: syncStore.id, name: "Sync Person", startDate: "2026-11-01", language: "en", status: "ACTIVE" },
+  });
+  const linked = await linkEmployees();
+  assert.equal(linked.traineesLinked >= 1, true);
+  const linkedRow = await prisma.trainee.findUniqueOrThrow({ where: { id: linkTrainee.id } });
+  assert.ok(linkedRow.employeeId);
+  await prisma.employee.create({
+    data: { storeId: syncStore.id, name: "Sync Person", position: "Crew", source: "manual" },
+  });
+  const ambiguous = await linkEmployees();
+  assert.equal(ambiguous.traineesAmbiguous >= 1, true);
+  await prisma.trainee.delete({ where: { id: linkTrainee.id } });
+  await prisma.employee.deleteMany({ where: { storeId: syncStore.id, name: { in: ["Sync Person", "Other Sync"] } } });
 
   const paths = await prisma.trainee.groupBy({ by: ["path"], _count: { _all: true } });
   console.log("Local path counts:", paths.map((row) => `${row.path ?? "unset"}=${row._count._all}`).join(", "));

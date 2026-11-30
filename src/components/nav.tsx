@@ -18,8 +18,15 @@ const links = [
     icon: PeopleIcon,
     match: (path: string) => path.startsWith("/trainees"),
   },
-  { href: "/path", label: "Path", icon: PathIcon, match: (path: string) => path.startsWith("/path") },
+  { href: "/path", label: "Crew Training Path", icon: PathIcon, match: (path: string) => path.startsWith("/path") },
+  {
+    href: "/development",
+    label: "Development",
+    icon: DevelopIcon,
+    match: (path: string) => path.startsWith("/development"),
+  },
   { href: "/reports", label: "Reports", icon: ReportIcon, match: (path: string) => path.startsWith("/reports") },
+  { href: "/help", label: "Help", icon: HelpIcon, match: (path: string) => path.startsWith("/help") },
   {
     href: "/admin",
     label: "Admin",
@@ -28,8 +35,16 @@ const links = [
   },
 ];
 
-export function SideNav({ showAdmin = true }: { showAdmin?: boolean }) {
-  const items = showAdmin ? links : links.filter((link) => link.href !== "/admin");
+export function SideNav({
+  showAdmin = true,
+  showReports = true,
+  showDevelopment = true,
+}: {
+  showAdmin?: boolean;
+  showReports?: boolean;
+  showDevelopment?: boolean;
+}) {
+  const items = links.filter((link) => visible(link.href, showAdmin, showReports, showDevelopment));
   return (
     <nav className="flex flex-1 flex-col gap-1 px-3 py-4" aria-label="Main">
       {items.map((link) => (
@@ -39,11 +54,29 @@ export function SideNav({ showAdmin = true }: { showAdmin?: boolean }) {
   );
 }
 
-export function TabNav({ showAdmin = true }: { showAdmin?: boolean }) {
-  const items = showAdmin ? links : links.filter((link) => link.href !== "/admin");
+export function TabNav({
+  showAdmin = true,
+  showReports = true,
+  showDevelopment = true,
+}: {
+  showAdmin?: boolean;
+  showReports?: boolean;
+  showDevelopment?: boolean;
+}) {
+  const items = links.filter((link) => visible(link.href, showAdmin, showReports, showDevelopment));
+  const columns =
+    items.length >= 8
+      ? "grid-cols-8"
+      : items.length >= 7
+        ? "grid-cols-7"
+        : items.length === 6
+          ? "grid-cols-6"
+          : items.length === 5
+            ? "grid-cols-5"
+            : "grid-cols-4";
   return (
     <nav
-      className={`fixed inset-x-0 bottom-0 z-20 grid border-t border-white/10 bg-bark px-1 pb-[max(0.4rem,env(safe-area-inset-bottom))] pt-1 lg:hidden ${showAdmin ? "grid-cols-6" : "grid-cols-5"}`}
+      className={`fixed inset-x-0 bottom-0 z-20 grid border-t border-white/10 bg-bark px-1 pb-[max(0.4rem,env(safe-area-inset-bottom))] pt-1 print:hidden lg:hidden ${columns}`}
       aria-label="Main"
     >
       {items.map((link) => (
@@ -51,6 +84,13 @@ export function TabNav({ showAdmin = true }: { showAdmin?: boolean }) {
       ))}
     </nav>
   );
+}
+
+function visible(href: string, showAdmin: boolean, showReports: boolean, showDevelopment: boolean) {
+  if (href === "/admin") return showAdmin;
+  if (href === "/reports") return showReports;
+  if (href === "/development") return showDevelopment;
+  return true;
 }
 
 function NavItem({
@@ -123,10 +163,29 @@ function PathIcon() {
   );
 }
 
+function DevelopIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path d="M6 4h9l3 3v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M14 4v4h4M8 12h8M8 16h5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function ReportIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
       <path d="M5 19V10M10 19V5M15 19v-6M20 19V8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function HelpIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M9.5 9.5a2.5 2.5 0 1 1 3.2 2.4c-.7.3-1.2.8-1.2 1.6V14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="12" cy="17" r="0.8" fill="currentColor" />
     </svg>
   );
 }
