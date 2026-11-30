@@ -4,18 +4,18 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
-  commitImport,
   createStaff,
   markModuleLinkOk,
   matchLogin,
   setStorePassword,
   addCatalogModule,
   addSecondPath,
+  bulkSignOff,
   createTrainee,
   deleteTrainee,
+  getSignOffRoster,
   moveCatalogModule,
   moveCatalogModuleToSection,
-  previewImport,
   previewSpanish,
   retranslateModule,
   removeCatalogModule,
@@ -28,7 +28,6 @@ import {
   updateStaff,
   updateStoreName,
   updateTrainee,
-  type SingleContext,
 } from "@/lib/data";
 import { access, loadRoleDefaults, requireAdmin } from "@/lib/access";
 import { effectivePermissions, isPermission, isUserRole, type Permission, type UserRole } from "@/lib/permissions";
@@ -332,22 +331,31 @@ export async function restoreModuleAction(id: string) {
   }
 }
 
-export async function previewImportAction(csv: string, single: SingleContext | null) {
+export async function getSignOffRosterAction(storeId: string) {
   try {
-    const preview = await previewImport(csv, single);
-    return { preview };
+    const roster = await getSignOffRoster(storeId);
+    return { ok: true as const, roster };
   } catch (error) {
-    return { error: message(error) };
+    return { ok: false as const, error: message(error) };
   }
 }
 
-export async function commitImportAction(csv: string, single: SingleContext | null) {
+export async function bulkSignOffAction(input: {
+  storeId: string;
+  people: { traineeId: string | null; employeeId: string | null }[];
+  mode: "path" | "modules";
+  path: string;
+  moduleIds: string[];
+  language: "en" | "es";
+  completedDate: string;
+  trainerId: string;
+}) {
   try {
-    const result = await commitImport(csv, single);
+    const result = await bulkSignOff(input);
     refreshAll();
-    return { result };
+    return { ok: true as const, result };
   } catch (error) {
-    return { error: message(error) };
+    return { ok: false as const, error: message(error) };
   }
 }
 

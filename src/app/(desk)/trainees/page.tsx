@@ -6,7 +6,7 @@ import { CollapsibleSections } from "@/components/collapsible-sections";
 import { InactiveToggle } from "@/components/inactive-toggle";
 import { Flag, PageHeader } from "@/components/ui";
 import { languageName } from "@/lib/constants";
-import { access } from "@/lib/access";
+import { access, allows } from "@/lib/access";
 import { getDashboard } from "@/lib/data";
 import { one, storeLabel, withParams } from "@/lib/format";
 
@@ -47,11 +47,18 @@ export default async function TraineesPage({
         title="Trainees"
         description="In progress is anyone who has not finished Foundation plus every path they have. Completed means those sections are all done."
         actions={
-          data.canManageTrainees ? (
-            <Link href="/trainees/new" className="inline-flex min-h-11 items-center rounded-full bg-brick px-4 text-sm font-semibold text-white">
-              Add Trainee
-            </Link>
-          ) : null
+          <div className="flex flex-wrap gap-2">
+            {allows(who, "sign_off") ? (
+              <Link href="/trainees/sign-off" className="inline-flex min-h-11 items-center rounded-full border border-brick px-4 text-sm font-semibold text-brick">
+                Bulk Sign-Off
+              </Link>
+            ) : null}
+            {data.canManageTrainees ? (
+              <Link href="/trainees/new" className="inline-flex min-h-11 items-center rounded-full bg-brick px-4 text-sm font-semibold text-white">
+                Add Trainee
+              </Link>
+            ) : null}
+          </div>
         }
       />
       <div className="mb-3">
