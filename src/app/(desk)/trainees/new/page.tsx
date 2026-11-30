@@ -3,7 +3,6 @@ import { NewTraineeForm } from "@/components/new-trainee-form";
 import { PageHeader } from "@/components/ui";
 import { access, allows } from "@/lib/access";
 import { listStoreChoices } from "@/lib/data";
-import { todayIso } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +19,7 @@ export default async function NewTraineePage() {
         title="Add a Trainee"
         description="Choose Service or Production. Everyone also completes Foundation. Progress starts blank. The position is copied from the roster."
       />
-      <NewTraineeForm stores={stores} today={todayIso()} />
+      <NewTraineeForm stores={stores} />
     </div>
   );
 }

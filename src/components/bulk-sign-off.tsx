@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import { bulkSignOffAction, getSignOffRosterAction } from "@/app/actions";
 import { CollapsibleSections } from "@/components/collapsible-sections";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
-import { SECTIONS, SECTION_TITLES, groupByTrainerPosition, type SectionId } from "@/lib/constants";
+import { SECTIONS, SECTION_TITLES, type SectionId } from "@/lib/constants";
 import { formatLongDate, todayIso } from "@/lib/format";
 import type { SignOffPerson } from "@/lib/types";
 
@@ -16,8 +16,6 @@ type CatalogModule = {
   sortOrder: number;
 };
 
-type Trainer = { id: string; name: string; position: string; isGm: boolean };
-
 export function BulkSignOff({
   stores,
   modules,
@@ -28,15 +26,12 @@ export function BulkSignOff({
   const today = todayIso();
   const [storeId, setStoreId] = useState(stores.length === 1 ? stores[0].id : "");
   const [people, setPeople] = useState<SignOffPerson[]>([]);
-  const [trainers, setTrainers] = useState<Trainer[]>([]);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [mode, setMode] = useState<"path" | "modules">("path");
   const [path, setPath] = useState<"SERVICE" | "PRODUCTION">("SERVICE");
-  const [language, setLanguage] = useState<"en" | "es">("en");
   const [moduleIds, setModuleIds] = useState<string[]>([]);
   const [completedDate, setCompletedDate] = useState(today);
-  const [trainerId, setTrainerId] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -44,11 +39,10 @@ export function BulkSignOff({
 
   const visiblePeople = people.filter((person) => person.name.toLowerCase().includes(query.trim().toLowerCase()));
   const chosenPeople = people.filter((person) => selected.includes(person.key));
-  const languageModules = modules.filter((module) => module.language === language);
+  const languageModules = modules.filter((module) => module.language === "en");
   const pathSections = path === "SERVICE" ? ["ORIENTATION", "FOUNDATION", "SERVICE"] : ["ORIENTATION", "FOUNDATION", "PRODUCTION"];
   const pathModuleCount = languageModules.filter((module) => pathSections.includes(module.section)).length;
   const moduleCount = mode === "path" ? pathModuleCount : moduleIds.length;
-  const groups = groupByTrainerPosition(trainers);
 
   const sections = useMemo(
     () =>
@@ -62,9 +56,7 @@ export function BulkSignOff({
   function loadStore(nextStoreId: string) {
     setStoreId(nextStoreId);
     setPeople([]);
-    setTrainers([]);
     setSelected([]);
-    setTrainerId("");
     setQuery("");
     setConfirming(false);
     setNotice("");
@@ -77,7 +69,6 @@ export function BulkSignOff({
         return;
       }
       setPeople(result.roster.people);
-      setTrainers(result.roster.trainers);
     });
   }
 
@@ -101,9 +92,7 @@ export function BulkSignOff({
         mode,
         path,
         moduleIds: mode === "modules" ? moduleIds : [],
-        language,
         completedDate,
-        trainerId,
       });
       if (!result.ok) {
         setError(result.error);
@@ -213,31 +202,8 @@ export function BulkSignOff({
             </select>
           </label>
           <label className="text-sm font-semibold">
-            Language For New Trainees
-            <select className={`${fieldClass} mt-1`} value={language} onChange={(event) => { setLanguage(event.target.value === "es" ? "es" : "en"); setModuleIds([]); setConfirming(false); }}>
-              <option value="en">English</option>
-              <option value="es">Spanish</option>
-            </select>
-          </label>
-          <label className="text-sm font-semibold">
             Sign-Off Date
             <input className={`${fieldClass} mt-1`} type="date" value={completedDate} onChange={(event) => { setCompletedDate(event.target.value); setConfirming(false); }} />
-          </label>
-          <label className="text-sm font-semibold">
-            Qualified Trainer
-            <select className={`${fieldClass} mt-1`} value={trainerId} onChange={(event) => { setTrainerId(event.target.value); setConfirming(false); }}>
-              <option value="">Choose a trainer</option>
-              {groups.map((group) => (
-                <optgroup key={group.position} label={group.position}>
-                  {group.people.map((trainer) => (
-                    <option key={trainer.id} value={trainer.id}>
-                      {trainer.name}
-                      {trainer.isGm ? " · GM" : ""}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
           </label>
         </div>
         {mode === "modules" ? (
@@ -246,7 +212,7 @@ export function BulkSignOff({
               startOpen={sections.map((group) => group.section)}
               sections={sections.map((group) => ({
                 id: group.section,
-                title: SECTION_TITLES[language][group.section as SectionId],
+                title: SECTION_TITLES.en[group.section as SectionId],
                 count: `${group.modules.filter((module) => moduleIds.includes(module.id)).length}/${group.modules.length}`,
                 body: (
                   <div>
@@ -299,8 +265,7 @@ export function BulkSignOff({
             {moduleCount === 1 ? "module" : "modules"}.
           </p>
           <p className="mt-1 text-sm text-ink/70">
-            {completedDate ? formatLongDate(completedDate) : "Choose a date"} · {trainers.find((trainer) => trainer.id === trainerId)?.name || "Choose a trainer"}
-            . Modules that are already signed off are skipped.
+            {completedDate ? formatLongDate(completedDate) : "Choose a date"}. Completed with no trainer. Modules that are already signed off are skipped.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button className={primaryButton} type="button" disabled={pending} onClick={apply}>
@@ -315,7 +280,7 @@ export function BulkSignOff({
         <button
           className={primaryButton}
           type="button"
-          disabled={!storeId || chosenPeople.length === 0 || moduleCount === 0 || !completedDate || !trainerId || pending}
+          disabled={!storeId || chosenPeople.length === 0 || moduleCount === 0 || !completedDate || pending}
           onClick={() => {
             setError("");
             setConfirming(true);

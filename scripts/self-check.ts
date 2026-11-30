@@ -958,9 +958,6 @@ Zed Unqualified,05207,Shift Manager,No
   }
 
   const signOffStore = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });
-  const signOffTrainer = await prisma.staff.findFirstOrThrow({
-    where: { storeId: signOffStore.id, active: true, qualified: true },
-  });
   const signOffEmployee = await prisma.employee.create({
     data: {
       storeId: signOffStore.id,
@@ -977,9 +974,7 @@ Zed Unqualified,05207,Shift Manager,No
       mode: "path",
       path: "SERVICE",
       moduleIds: [],
-      language: "en",
       completedDate: "2026-11-30",
-      trainerId: signOffTrainer.id,
     });
     assert.equal(firstSignOff.created, 1);
     assert.ok(firstSignOff.signed > 0);
@@ -989,10 +984,11 @@ Zed Unqualified,05207,Shift Manager,No
       include: { modules: { include: { module: true } } },
     });
     assert.equal(signedTrainee.path, "SERVICE");
+    assert.equal(signedTrainee.language, "en");
     assert.equal(signedTrainee.position, "Crew Person");
     const pathRows = signedTrainee.modules.filter((row) => row.module.section === "FOUNDATION" || row.module.section === "SERVICE");
     assert.ok(pathRows.length > 0);
-    assert.ok(pathRows.every((row) => row.completed && row.completedDate === "2026-11-30" && row.trainerId === signOffTrainer.id));
+    assert.ok(pathRows.every((row) => row.completed && row.completedDate === "2026-11-30" && row.trainerId === null && row.trainerLabel === ""));
     assert.ok(signedTrainee.modules.filter((row) => row.module.section === "PRODUCTION").every((row) => !row.completed));
     const kept = pathRows[0];
     await prisma.traineeModule.update({ where: { id: kept.id }, data: { trainerLabel: "Keep Me" } });
@@ -1002,9 +998,7 @@ Zed Unqualified,05207,Shift Manager,No
       mode: "path",
       path: "SERVICE",
       moduleIds: [],
-      language: "en",
       completedDate: "2026-12-01",
-      trainerId: signOffTrainer.id,
     });
     assert.equal(secondSignOff.created, 0);
     assert.equal(secondSignOff.signed, 0);
@@ -1042,10 +1036,11 @@ Zed Unqualified,05207,Shift Manager,No
     const unmatchedId = await createTrainee({
       name: "No Roster Match Person",
       storeId: positionStore.id,
-      startDate: "2026-11-01",
       language: "en",
       path: "PRODUCTION",
     });
+    const todayStart = await prisma.trainee.findUniqueOrThrow({ where: { id: unmatchedId } });
+    assert.equal(todayStart.startDate, todayIso());
     const unmatched = await prisma.trainee.findUniqueOrThrow({ where: { id: unmatchedId } });
     assert.equal(unmatched.position, "");
     assert.equal(unmatched.employeeId, null);
