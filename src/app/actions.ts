@@ -373,19 +373,32 @@ function developmentReturn(formData: FormData, extra: Record<string, string>) {
 }
 
 export async function addDevelopmentWorkAction(formData: FormData) {
+  const dueWeek = String(formData.get("dueWeek") || formData.get("week") || "");
+  const repeat = formData.get("repeat") === "1";
+  const weeks = repeat ? Number(formData.get("weeks") || 4) : 1;
   try {
     await addDevelopmentWork({
       staffId: String(formData.get("staffId") || ""),
-      weekStart: String(formData.get("week") || ""),
+      weekStart: dueWeek,
       hours: String(formData.get("hours") || ""),
       trainingNeeded: String(formData.get("trainingNeeded") || ""),
       comments: String(formData.get("comments") || ""),
+      weeks,
     });
   } catch (error) {
     redirect(developmentReturn(formData, { error: message(error) }));
   }
   refreshAll();
-  redirect(developmentReturn(formData, { saved: "work" }));
+  const extra: Record<string, string> = { saved: repeat ? "weeks" : "work" };
+  if (repeat) extra.count = String(weeks);
+  redirect(
+    developmentPath(
+      dueWeek,
+      String(formData.get("returnStore") || ""),
+      String(formData.get("returnPosition") || ""),
+      extra,
+    ),
+  );
 }
 
 export async function addDevelopmentPersonAction(formData: FormData) {

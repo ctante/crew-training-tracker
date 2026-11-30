@@ -10,9 +10,11 @@ import {
 } from "@/app/actions";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { MAPPED_POSITIONS } from "@/lib/constants";
-import { DEVELOPMENT_ACTIVITY, HOUR_CHOICES, developmentHours, formatHourTotal, type DevelopmentStoreWeek } from "@/lib/development-hours";
+import { DEVELOPMENT_ACTIVITY, HOUR_CHOICES, developmentHours, dueWeekLabel, formatHourTotal, type DevelopmentStoreWeek } from "@/lib/development-hours";
 
 type StoreChoice = { id: string; number: string };
+type RosterPerson = { id: string; name: string; storeId: string; storeNumber: string; position: string };
+type WeekChoice = { value: string; label: string };
 
 export function DevelopmentBoard({
   sections,
@@ -23,6 +25,9 @@ export function DevelopmentBoard({
   store,
   position,
   storeChoices,
+  roster,
+  weekChoices,
+  currentWeek,
   positions = [...MAPPED_POSITIONS],
   showEveryone,
   everyoneHref,
@@ -36,6 +41,9 @@ export function DevelopmentBoard({
   store: string;
   position: string;
   storeChoices: StoreChoice[];
+  roster: RosterPerson[];
+  weekChoices: WeekChoice[];
+  currentWeek: string;
   positions?: string[];
   showEveryone: boolean;
   everyoneHref: string;
@@ -45,10 +53,15 @@ export function DevelopmentBoard({
   const [editing, setEditing] = useState(false);
   const [addingWork, setAddingWork] = useState(false);
   const [showRemoved, setShowRemoved] = useState(false);
+  const defaultStore = storeChoices.find((choice) => choice.number === store)?.id ?? (storeChoices.length === 1 ? storeChoices[0].id : "");
+  const [workStoreId, setWorkStoreId] = useState(defaultStore);
+  const [nameQuery, setNameQuery] = useState("");
+  const [repeats, setRepeats] = useState(false);
   const showAll = canEdit && editing;
   const managePeople = showAll && canManageRoster;
-  const rosterPeople = sections.flatMap((item) =>
-    item.people.filter((person) => person.active).map((person) => ({ ...person, storeNumber: item.number })),
+  const nameQueryKey = nameQuery.trim().toLowerCase();
+  const nameChoices = roster.filter(
+    (person) => person.storeId === workStoreId && person.name.toLowerCase().includes(nameQueryKey),
   );
 
   function hasWork(person: DevelopmentStoreWeek["people"][number]) {
@@ -77,7 +90,7 @@ export function DevelopmentBoard({
       <div className="mb-4 flex flex-wrap gap-2 print:hidden">
         {canEdit ? (
           <button className={ghostButton} type="button" onClick={() => setAddingWork((value) => !value)}>
-            Add work
+            Add Work
           </button>
         ) : null}
       </div>
@@ -90,12 +103,51 @@ export function DevelopmentBoard({
           <input type="hidden" name="returnPosition" value={position} />
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <label className="text-sm font-semibold">
-              Person
-              <select className={`${fieldClass} mt-1`} name="staffId" required defaultValue={rosterPeople[0]?.id ?? ""}>
-                {rosterPeople.length === 0 ? <option value="">No one on the roster</option> : null}
-                {rosterPeople.map((person) => (
+              Due Week
+              <select className={`${fieldClass} mt-1`} name="dueWeek" defaultValue={currentWeek}>
+                {weekChoices.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm font-semibold">
+              Store
+              <select
+                className={`${fieldClass} mt-1`}
+                name="workStoreId"
+                value={workStoreId}
+                required
+                onChange={(event) => {
+                  setWorkStoreId(event.target.value);
+                  setNameQuery("");
+                }}
+              >
+                <option value="">Choose a store</option>
+                {storeChoices.map((choice) => (
+                  <option key={choice.id} value={choice.id}>
+                    {choice.number}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm font-semibold">
+              Name
+              <input
+                className={`${fieldClass} mt-1`}
+                value={nameQuery}
+                placeholder="Search name"
+                aria-label="Search name"
+                onChange={(event) => setNameQuery(event.target.value)}
+                disabled={!workStoreId}
+              />
+              <select className={`${fieldClass} mt-1`} name="staffId" required disabled={!workStoreId} key={`${workStoreId}:${nameQuery}`}>
+                {nameChoices.length === 0 ? <option value="">{workStoreId ? "No one at this restaurant" : "Choose a store first"}</option> : null}
+                {nameChoices.map((person) => (
                   <option key={person.id} value={person.id}>
-                    {person.storeNumber} · {person.name}
+                    {person.name}
+                    {person.position ? ` · ${person.position}` : ""}
                   </option>
                 ))}
               </select>
@@ -127,8 +179,25 @@ export function DevelopmentBoard({
               Comments
               <input className={`${fieldClass} mt-1`} name="comments" />
             </label>
+            <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
+              <input
+                className="h-5 w-5 accent-brick"
+                type="checkbox"
+                name="repeat"
+                value="1"
+                checked={repeats}
+                onChange={(event) => setRepeats(event.target.checked)}
+              />
+              Repeats Weekly
+            </label>
+            {repeats ? (
+              <label className="text-sm font-semibold">
+                Number of Weeks
+                <input className={`${fieldClass} mt-1 w-28`} type="number" name="weeks" min={1} max={52} defaultValue={4} required />
+              </label>
+            ) : null}
             <button className={primaryButton} type="submit">
-              Save work
+              Save Work
             </button>
             <button className={ghostButton} type="button" onClick={() => setAddingWork(false)}>
               Cancel
@@ -142,10 +211,10 @@ export function DevelopmentBoard({
         <input type="hidden" name="position" value={position} />
         <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
           <button className={ghostButton} type="button" onClick={() => setOpen(Object.fromEntries(sections.map((item) => [item.id, true])))}>
-            Expand all
+            Expand All
           </button>
           <button className={ghostButton} type="button" onClick={() => setOpen(Object.fromEntries(sections.map((item) => [item.id, false])))}>
-            Collapse all
+            Collapse All
           </button>
           {canEdit ? (
             <button className={editing ? primaryButton : ghostButton} type="button" onClick={() => setEditing((value) => !value)}>
@@ -209,6 +278,7 @@ export function DevelopmentBoard({
                       <thead>
                         <tr className="border-b border-line text-left">
                           <th className="py-2 pr-3 font-semibold">Employee</th>
+                          <th className="py-2 pr-3 font-semibold">Due Week</th>
                           <th className="py-2 pr-3 font-semibold">Position</th>
                           <th className="py-2 pr-3 font-semibold">Training Hours Needed</th>
                           <th className="py-2 pr-3 font-semibold">
@@ -270,6 +340,7 @@ export function DevelopmentBoard({
                                   </div>
                                 ) : null}
                               </td>
+                              <td className="py-2 pr-3 align-top">{hasWork(person) ? dueWeekLabel(week) : ""}</td>
                               <td className="py-2 pr-3 align-top">
                                 <span className={managePeople ? "hidden print:inline" : undefined}>{person.position}</span>
                                 {managePeople ? (

@@ -49,6 +49,26 @@ export function weekLabel(start: string): string {
   return `Week of ${short(start)}-${short(end)}`;
 }
 
+const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+export function dueWeekLabel(start: string): string {
+  const monday = mondayOf(start);
+  const [year, month, day] = monday.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const weekday = WEEKDAY[date.getUTCDay()] ?? "Mon";
+  return `Week of ${weekday} ${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
+}
+
+export function weekChoices(current: string, back = 8, forward = 52) {
+  const start = mondayOf(current);
+  const choices: { value: string; label: string }[] = [];
+  for (let offset = -back; offset <= forward; offset += 1) {
+    const value = addDays(start, offset * 7);
+    choices.push({ value, label: dueWeekLabel(value) });
+  }
+  return choices;
+}
+
 export function parseWeekLabel(label: string, year = 2026): string | null {
   const match = /week of\s+(\d{1,2})\/(\d{1,2})\s*-\s*(\d{1,2})\/(\d{1,2})/i.exec(label.trim());
   if (!match) return null;
