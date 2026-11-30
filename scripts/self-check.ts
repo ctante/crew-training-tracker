@@ -477,6 +477,9 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(after?.scheduleComplete, false);
     assert.ok(after?.firstPathCompletedOn);
     assert.equal(after?.modules.some((module) => module.section === "PRODUCTION"), true);
+    assert.equal(after?.modules.some((module) => module.section === "SERVICE"), false);
+    assert.equal(after?.modules.some((module) => module.section === "FOUNDATION"), true);
+    assert.equal(await prisma.traineeModule.count({ where: { traineeId: createdId, completed: true, module: { section: "SERVICE" } } }) > 0, true);
     const service = after?.enrollments.find((row) => row.path === "SERVICE");
     const production = after?.enrollments.find((row) => row.path === "PRODUCTION");
     assert.equal(service?.progress.percent, 100);

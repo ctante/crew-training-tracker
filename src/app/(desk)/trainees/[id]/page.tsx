@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addSecondPathAction, changeLanguageAction, deleteTraineeAction, setTraineePathAction, updateTraineeAction } from "@/app/actions";
-import { CollapsibleSections } from "@/components/collapsible-sections";
 import { TraineeEditor } from "@/components/trainee-editor";
 import { Flag, Flash, PageHeader, ProgressBar, fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { SECTION_TITLES, languageName } from "@/lib/constants";
@@ -54,7 +53,7 @@ export default async function TraineePage({
       <PageHeader
         kicker={`${storeLabel(trainee.storeNumber)} · ${trainee.name}`}
         title="Individual Training Schedule (ITS)"
-        description={`${trainee.pathLabel} · ${languageName(trainee.language)} · started ${trainee.startDate}${trainee.firstPathCompletedOn ? ` · first path finished ${trainee.firstPathCompletedOn}` : ""}`}
+        description={`${trainee.pathLabel} · ${languageName(trainee.language)} · started ${trainee.startDate}`}
         actions={
           canExport ? (
             <a href={`/api/export/${trainee.id}`} className={ghostButton}>
@@ -111,9 +110,9 @@ export default async function TraineePage({
           <h2 className="font-display text-2xl">Start {trainee.path === "SERVICE" ? "Production" : "Service"} Path</h2>
           <p className="mt-1 text-sm text-ink/70">
             {trainee.path === "SERVICE" ? "Service" : "Production"} is complete
-            {trainee.firstPathCompletedOn ? ` as of ${formatLongDate(trainee.firstPathCompletedOn)}` : ""}. Sign-offs stay
-            on this profile. {trainee.path === "SERVICE" ? "Production" : "Service"} gets its own modules, the same way a
-            new trainee does.
+            {trainee.firstPathCompletedOn ? ` as of ${formatLongDate(trainee.firstPathCompletedOn)}` : ""}. Those sign-offs
+            stay saved and stay off this schedule, the same way the other section stays hidden.{" "}
+            {trainee.path === "SERVICE" ? "Production" : "Service"} is the schedule from here.
           </p>
           <button className={`${primaryButton} mt-3`} type="submit">
             Start {trainee.path === "SERVICE" ? "Production" : "Service"} Path
@@ -121,29 +120,6 @@ export default async function TraineePage({
         </form>
       ) : null}
 
-      {trainee.secondPath ? (
-        <div className="mb-4 grid gap-3 md:grid-cols-2">
-          {trainee.enrollments.map((enrollment) => (
-            <section key={enrollment.path} className="rounded-3xl border border-line bg-card p-4 shadow-sm">
-              <p className="text-sm font-semibold text-ink/60">{enrollment.history ? "Completed Path" : "Current Path"}</p>
-              <h2 className="font-display text-3xl">{enrollment.label}</h2>
-              <p className="mt-1 text-sm text-ink/70">
-                {enrollment.complete
-                  ? enrollment.completedOn
-                    ? `Completed ${formatLongDate(enrollment.completedOn)}`
-                    : "Completed"
-                  : "In progress"}
-                {" · "}
-                {enrollment.progress.completed}/{enrollment.progress.total}
-              </p>
-              <p className="mt-3 font-display text-4xl leading-none">{enrollment.progress.percent}%</p>
-              <div className="mt-3">
-                <ProgressBar value={enrollment.progress.percent} tone={enrollment.path === "SERVICE" ? "sun" : "moss"} />
-              </div>
-            </section>
-          ))}
-        </div>
-      ) : (
       <section className="rounded-3xl border border-line bg-card p-4 shadow-sm">
         <div className="flex items-end justify-between gap-3">
           <p className="font-display text-4xl leading-none">{trainee.progress.percent}%</p>
@@ -175,7 +151,6 @@ export default async function TraineePage({
           })}
         </div>
       </section>
-      )}
 
       {canEdit || canDeactivate ? (
       <details className="mt-4 rounded-3xl border border-line bg-card p-4">
@@ -296,36 +271,6 @@ export default async function TraineePage({
           <p className="mt-1 text-sm text-ink/70">No orientation modules yet. They show up here when an admin adds them.</p>
         </section>
       )}
-      {trainee.secondPath ? (
-        <div className="mt-6">
-          <CollapsibleSections
-            startOpen={trainee.enrollments.filter((enrollment) => !enrollment.history && !enrollment.complete).map((enrollment) => enrollment.path)}
-            sections={[...trainee.enrollments].reverse().map((enrollment) => ({
-              id: enrollment.path,
-              title: enrollment.label,
-              emphasis: !enrollment.history && !enrollment.complete,
-              count: enrollment.complete
-                ? enrollment.completedOn
-                  ? `Completed ${formatLongDate(enrollment.completedOn)}`
-                  : "Completed"
-                : `${enrollment.progress.completed}/${enrollment.progress.total}`,
-              body: (
-                <TraineeEditor
-                  modules={trainee.modules.filter((module) =>
-                    enrollment.history
-                      ? module.section === "ORIENTATION" || module.section === "FOUNDATION" || module.section === enrollment.path
-                      : module.section === enrollment.path,
-                  )}
-                  trainers={trainee.trainers}
-                  today={today}
-                  canSchedule={allows(who, "schedule")}
-                  canSignOff={allows(who, "sign_off")}
-                />
-              ),
-            }))}
-          />
-        </div>
-      ) : (
       <TraineeEditor
         modules={trainee.modules}
         trainers={trainee.trainers}
@@ -333,7 +278,6 @@ export default async function TraineePage({
         canSchedule={allows(who, "schedule")}
         canSignOff={allows(who, "sign_off")}
       />
-      )}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { SECTION_TITLES, type SectionId } from "./constants";
 import { prisma } from "./db";
 import { visibleLinkedWhere } from "./employees";
 import { daysBetween, selectReportStores, sessionWindow, todayIso } from "./format";
-import { summarize, trainingPaths, type TrainingPath } from "./progress";
+import { activeTrainingPaths, summarize, type TrainingPath } from "./progress";
 
 export const REPORTS = ["completion", "overdue", "trainers", "time", "path", "modules"] as const;
 export type ReportKind = (typeof REPORTS)[number];
@@ -124,7 +124,7 @@ export async function getReports(filters: {
     orderBy: [{ store: { number: "asc" } }, { name: "asc" }],
   });
   const bundles: TraineeBundle[] = trainees.map((trainee) => {
-    const paths = trainingPaths(trainee.path, trainee.secondPath);
+    const paths = activeTrainingPaths(trainee.path, trainee.secondPath);
     const visible = trainee.modules.filter(
       (row) => row.module.language === trainee.language && !row.module.archived,
     );
@@ -332,7 +332,7 @@ export async function getReports(filters: {
     });
   }
   for (const trainee of trainees) {
-    const paths = trainingPaths(trainee.path, trainee.secondPath);
+    const paths = activeTrainingPaths(trainee.path, trainee.secondPath);
     for (const row of trainee.modules) {
       if (row.module.archived || row.module.language !== trainee.language) continue;
       const section = asSection(row.module.section);

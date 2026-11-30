@@ -33,6 +33,7 @@ import {
 import {
   hasProgressMark,
   inferPathChoice,
+  activeTrainingPaths,
   onTrainingPaths,
   otherPath,
   parseTrainingPath,
@@ -152,7 +153,7 @@ function traineePath(trainee: { path: string | null }): TrainingPath | null {
 }
 
 function heldPaths(trainee: { path: string | null; secondPath?: string | null }): TrainingPath[] {
-  return trainingPaths(trainee.path, trainee.secondPath);
+  return activeTrainingPaths(trainee.path, trainee.secondPath);
 }
 
 function rowIsVisible(
@@ -1895,6 +1896,7 @@ export async function exportAllCsv() {
   for (const trainee of trainees as TraineeRecord[]) {
     const modules = [...trainee.modules].sort((a, b) => a.module.sortOrder - b.module.sortOrder);
     for (const row of modules) {
+      if (!rowIsVisible(trainee, row.module)) continue;
       rows.push([
         trainee.store.number,
         trainee.store.name,
