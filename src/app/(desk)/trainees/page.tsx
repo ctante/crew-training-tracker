@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { addSecondPathAction } from "@/app/actions";
 import { TraineeSearch } from "@/components/trainee-search";
 import { CollapsibleSections } from "@/components/collapsible-sections";
 import { InactiveToggle } from "@/components/inactive-toggle";
@@ -96,23 +97,38 @@ export default async function TraineesPage({
               {rows.length === 0 ? (
                 <li className="px-4 py-3 text-sm text-ink/60">No trainees at this restaurant.</li>
               ) : (
-                rows.map((row) => (
-                  <li key={row.id}>
-                    <Link href={`/trainees/${row.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-sun/20">
-                      <span>
+                rows.map((row) => {
+                  const otherPath = row.firstPathComplete && !row.secondPath && row.path
+                    ? row.path === "SERVICE"
+                      ? "Production"
+                      : "Service"
+                    : null;
+                  return (
+                  <li key={row.id} className="flex items-center gap-3 px-4 py-3">
+                    <Link href={`/trainees/${row.id}`} className="flex min-w-0 flex-1 items-center justify-between gap-3 hover:text-brick">
+                      <span className="min-w-0">
                         <span className="font-semibold">{row.name}</span>
                         <span className="ml-2 text-sm text-ink/60">
                           {languageName(row.language)} · {row.pathLabel}
                         </span>
                       </span>
-                      <span className="flex items-center gap-2 text-sm">
+                      <span className="flex shrink-0 items-center gap-2 text-sm">
                         {row.status === "PAUSED" ? <Flag kind="paused">Paused</Flag> : null}
                         {row.status === "COMPLETED" ? <Flag kind="done">Done</Flag> : null}
                         {row.progress.percent}%
                       </span>
                     </Link>
+                    {data.canPaths && otherPath ? (
+                      <form action={addSecondPathAction}>
+                        <input type="hidden" name="id" value={row.id} />
+                        <button className="inline-flex min-h-10 shrink-0 items-center rounded-full border border-brick px-3 text-sm font-semibold text-brick" type="submit">
+                          Start {otherPath} Path
+                        </button>
+                      </form>
+                    ) : null}
                   </li>
-                ))
+                  );
+                })
               )}
             </ul>
             </>

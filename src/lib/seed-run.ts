@@ -166,6 +166,23 @@ export async function seedSampleContent(prisma: PrismaClient) {
       });
     }
     await prisma.traineeModule.createMany({ data: rows });
+    const byId = new Map(modules.map((module) => [module.id, module.section]));
+    let service = 0;
+    let production = 0;
+    for (const row of rows) {
+      const marked = row.completed || Boolean(row.scheduledDate) || Boolean(row.completedDate);
+      if (!marked) continue;
+      const section = byId.get(row.moduleId);
+      if (section === "SERVICE") service += 1;
+      if (section === "PRODUCTION") production += 1;
+    }
+    const path = service > production ? "SERVICE" : production > service ? "PRODUCTION" : null;
+    if (path) {
+      await prisma.trainee.update({ where: { id: trainee.id }, data: { path } });
+      await prisma.traineePath.create({
+        data: { traineeId: trainee.id, path, startedOn: profile.startDate },
+      });
+    }
   }
 }
 

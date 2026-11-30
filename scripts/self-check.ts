@@ -6,7 +6,7 @@ import { spanishTextUpdate } from "../src/lib/translate";
 import { getReports } from "../src/lib/reports";
 import { chooseDisplayName, linkEmployees, mapJobTitle, namesMatch, parseRosterCsv, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
-import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow } from "../src/lib/format";
+import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
 import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, importDevelopmentRows, mondayOf, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekLabel } from "../src/lib/development";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, overridesFor, roleDefaults } from "../src/lib/permissions";
 import { saveAppUser } from "../src/lib/users";
@@ -279,7 +279,14 @@ async function main() {
   });
   assert.equal((await prisma.module.findUniqueOrThrow({ where: { id: grilling.id } })).needsReview, true);
 
+  const dueRow = await prisma.traineeModule.findFirst({
+    where: { completed: false, scheduledDate: { not: null }, trainee: { status: "ACTIVE" } },
+  });
+  assert.ok(dueRow);
+  const dueDate = dueRow.scheduledDate;
+  await prisma.traineeModule.update({ where: { id: dueRow.id }, data: { scheduledDate: todayIso() } });
   const board = await getDashboard({ status: "ACTIVE" });
+  await prisma.traineeModule.update({ where: { id: dueRow.id }, data: { scheduledDate: dueDate } });
   assert.ok(board.rows.some((row) => row.progress.overdueCount > 0));
   assert.ok(board.rows.some((row) => row.progress.stalled));
   assert.ok(board.stats.dueToday > 0);
@@ -447,12 +454,36 @@ Zed Unqualified,05207,Shift Manager,No
       where: { traineeId: createdId, module: { section: { in: ["FOUNDATION", "SERVICE"] } } },
       data: { completed: true, completedDate: "2026-11-02" },
     });
+    const completedBefore = await prisma.traineeModule.count({ where: { traineeId: createdId, completed: true } });
+    const removed = await prisma.traineeModule.findFirstOrThrow({
+      where: { traineeId: createdId, module: { section: "PRODUCTION" } },
+    });
+    await prisma.traineeModule.delete({ where: { id: removed.id } });
+    const moduleCount = await prisma.traineeModule.count({ where: { traineeId: createdId } });
     await addSecondPath(createdId);
+    assert.equal(await prisma.traineeModule.count({ where: { traineeId: createdId } }), moduleCount + 1);
+    assert.equal(await prisma.traineeModule.count({ where: { traineeId: createdId, completed: true } }), completedBefore);
+    const restored = await prisma.traineeModule.findFirstOrThrow({
+      where: { traineeId: createdId, moduleId: removed.moduleId },
+    });
+    assert.equal(restored.completed, false);
+    assert.equal(restored.completedDate, null);
+    const enrollments = await prisma.traineePath.findMany({ where: { traineeId: createdId } });
+    assert.equal(enrollments.length, 2);
+    assert.ok(enrollments.find((row) => row.path === "SERVICE")?.completedOn);
+    assert.equal(enrollments.find((row) => row.path === "PRODUCTION")?.completedOn, null);
     const after = await getTrainee(createdId);
     assert.equal(after?.secondPath, "PRODUCTION");
     assert.equal(after?.scheduleComplete, false);
     assert.ok(after?.firstPathCompletedOn);
     assert.equal(after?.modules.some((module) => module.section === "PRODUCTION"), true);
+    const service = after?.enrollments.find((row) => row.path === "SERVICE");
+    const production = after?.enrollments.find((row) => row.path === "PRODUCTION");
+    assert.equal(service?.progress.percent, 100);
+    assert.equal(service?.history, true);
+    assert.equal(production?.history, false);
+    assert.equal(production?.progress.completed, 0);
+    assert.ok((production?.progress.total ?? 0) > 0);
   } finally {
     await prisma.trainee.deleteMany({ where: { name: "Second Path Check" } });
     await prisma.staff.deleteMany({ where: { name: { in: ["Idem Trainer", "Other Trainer"] } } });
