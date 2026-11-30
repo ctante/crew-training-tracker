@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { compareTrainers, trainerPositionRank } from "../src/lib/constants";
-import { addCatalogModule, addSecondPath, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getScheduledSessions, getTrainee, markModuleLinkOk, matchLogin, updateProgress, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
+import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getScheduledSessions, getTrainee, markModuleLinkOk, matchLogin, updateProgress, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
 import { getReports } from "../src/lib/reports";
@@ -950,6 +950,67 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal((await prisma.staff.findUniqueOrThrow({ where: { id: rosterPerson.id } })).active, true);
   } finally {
     await prisma.staff.delete({ where: { id: rosterPerson.id } });
+  }
+
+  const signOffStore = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });
+  const signOffTrainer = await prisma.staff.findFirstOrThrow({
+    where: { storeId: signOffStore.id, active: true, qualified: true },
+  });
+  const signOffEmployee = await prisma.employee.create({
+    data: {
+      storeId: signOffStore.id,
+      name: "Bulk Sign Off Person",
+      position: "PRIMARY MAIN. PERSON",
+      source: "manual",
+      active: true,
+    },
+  });
+  try {
+    const firstSignOff = await bulkSignOff({
+      storeId: signOffStore.id,
+      people: [{ traineeId: null, employeeId: signOffEmployee.id }],
+      mode: "path",
+      path: "SERVICE",
+      moduleIds: [],
+      language: "en",
+      completedDate: "2026-11-30",
+      trainerId: signOffTrainer.id,
+    });
+    assert.equal(firstSignOff.created, 1);
+    assert.ok(firstSignOff.signed > 0);
+    assert.equal(firstSignOff.skipped, 0);
+    const signedTrainee = await prisma.trainee.findFirstOrThrow({
+      where: { employeeId: signOffEmployee.id },
+      include: { modules: { include: { module: true } } },
+    });
+    assert.equal(signedTrainee.path, "SERVICE");
+    assert.equal(signedTrainee.position, "Crew Person");
+    const pathRows = signedTrainee.modules.filter((row) => row.module.section === "FOUNDATION" || row.module.section === "SERVICE");
+    assert.ok(pathRows.length > 0);
+    assert.ok(pathRows.every((row) => row.completed && row.completedDate === "2026-11-30" && row.trainerId === signOffTrainer.id));
+    assert.ok(signedTrainee.modules.filter((row) => row.module.section === "PRODUCTION").every((row) => !row.completed));
+    const kept = pathRows[0];
+    await prisma.traineeModule.update({ where: { id: kept.id }, data: { trainerLabel: "Keep Me" } });
+    const secondSignOff = await bulkSignOff({
+      storeId: signOffStore.id,
+      people: [{ traineeId: signedTrainee.id, employeeId: signOffEmployee.id }],
+      mode: "path",
+      path: "SERVICE",
+      moduleIds: [],
+      language: "en",
+      completedDate: "2026-12-01",
+      trainerId: signOffTrainer.id,
+    });
+    assert.equal(secondSignOff.created, 0);
+    assert.equal(secondSignOff.signed, 0);
+    assert.equal(secondSignOff.skipped, firstSignOff.signed);
+    const unchanged = await prisma.traineeModule.findUniqueOrThrow({ where: { id: kept.id } });
+    assert.equal(unchanged.completed, true);
+    assert.equal(unchanged.completedDate, "2026-11-30");
+    assert.equal(unchanged.trainerLabel, "Keep Me");
+  } finally {
+    await prisma.trainee.deleteMany({ where: { name: "Bulk Sign Off Person" } });
+    await prisma.employee.delete({ where: { id: signOffEmployee.id } });
   }
 
   const syncStore = await prisma.store.findFirstOrThrow({ orderBy: { number: "asc" } });

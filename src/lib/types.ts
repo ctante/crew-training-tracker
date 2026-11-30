@@ -24,6 +24,16 @@ export type StaffMember = {
   isSample: boolean;
 };
 
+export type SignOffPerson = {
+  key: string;
+  traineeId: string | null;
+  employeeId: string | null;
+  name: string;
+  position: string;
+  path: TrainingPath | null;
+  trainee: boolean;
+};
+
 export type PathEnrollment = {
   path: TrainingPath;
   label: string;

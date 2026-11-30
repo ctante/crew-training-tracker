@@ -47,10 +47,10 @@ const tiles = [
     show: "modules" as const,
   },
   {
-    href: "/admin/import",
-    title: "Bulk Progress",
-    text: "Import a sheet of trainee progress or export the current file.",
-    show: "roster_import" as const,
+    href: "/trainees/sign-off",
+    title: "Bulk Sign-Off",
+    text: "Sign off people who were already trained, by the whole path or by chosen modules.",
+    show: "sign_off" as const,
   },
   {
     href: "/admin/development",
