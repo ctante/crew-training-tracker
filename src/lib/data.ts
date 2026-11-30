@@ -507,14 +507,15 @@ export async function getTrainee(id: string, scope?: Access, showInactive = fals
 export async function createTrainee(input: {
   name: string;
   storeId: string;
-  startDate: string;
+  startDate?: string;
   language: string;
   position?: string;
   path: string;
 }) {
   const name = input.name.trim();
   if (name.length < 2) throw new Error("Enter the trainee name.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate)) throw new Error("Choose a start date.");
+  const startDate = (input.startDate ?? "").trim() || todayIso();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) throw new Error("Choose a start date.");
   const language = input.language === "es" ? "es" : input.language === "en" ? "en" : "";
   if (!language) throw new Error("Choose English or Spanish.");
   const path = parseTrainingPath(input.path);
@@ -534,7 +535,7 @@ export async function createTrainee(input: {
     data: {
       name,
       storeId: store.id,
-      startDate: input.startDate,
+      startDate,
       language,
       path,
       position,
@@ -542,7 +543,7 @@ export async function createTrainee(input: {
       status: "ACTIVE",
       isSample: false,
       modules: { create: modules.map((module) => ({ moduleId: module.id })) },
-      enrollments: { create: { path, startedOn: input.startDate } },
+      enrollments: { create: { path, startedOn: startDate } },
     },
   });
   await linkEmployees();
@@ -882,9 +883,7 @@ export async function bulkSignOff(input: {
   mode: "path" | "modules";
   path: string;
   moduleIds: string[];
-  language: "en" | "es";
   completedDate: string;
-  trainerId: string;
 }) {
   const path = parseTrainingPath(input.path);
   if (!path) throw new Error("Choose Service or Production.");
@@ -897,10 +896,6 @@ export async function bulkSignOff(input: {
     (person) => person.traineeId || person.employeeId,
   );
   if (chosen.length === 0) throw new Error("Choose at least one person.");
-  const trainer = await prisma.staff.findFirst({
-    where: { id: input.trainerId, storeId: input.storeId, active: true, qualified: true },
-  });
-  if (!trainer) throw new Error("Choose a qualified trainer from this restaurant.");
   const catalog = await prisma.module.findMany({ where: { archived: false }, orderBy: { sortOrder: "asc" } });
   const byId = new Map(catalog.map((module) => [module.id, module]));
   const picked = input.moduleIds.flatMap((id) => {
@@ -925,7 +920,6 @@ export async function bulkSignOff(input: {
       storeId: input.storeId,
       person,
       path,
-      language: input.language,
       startDate: input.completedDate,
       catalog,
       onCreate: () => {
@@ -960,15 +954,15 @@ export async function bulkSignOff(input: {
         data: {
           completed: true,
           completedDate: input.completedDate,
-          trainerId: trainer.id,
-          trainerLabel: trainer.name,
+          trainerId: null,
+          trainerLabel: "",
         },
       });
       signed += 1;
     }
     await syncStatus(traineeId);
   }
-  const previewLanguage = input.language === "es" ? "es" : "en";
+  const previewLanguage = "en";
   return {
     signed,
     skipped,
@@ -982,7 +976,6 @@ async function traineeForSignOff(input: {
   storeId: string;
   person: { traineeId: string | null; employeeId: string | null };
   path: TrainingPath;
-  language: "en" | "es";
   startDate: string;
   catalog: { id: string; language: string; archived: boolean }[];
   onCreate: () => void;
@@ -1008,13 +1001,13 @@ async function traineeForSignOff(input: {
     }
     return linked.id;
   }
-  const modules = input.catalog.filter((module) => module.language === input.language && !module.archived);
+  const modules = input.catalog.filter((module) => module.language === "en" && !module.archived);
   const trainee = await prisma.trainee.create({
     data: {
       name: employee.name,
       storeId: input.storeId,
       startDate: input.startDate,
-      language: input.language,
+      language: "en",
       path: input.path,
       position: mapJobTitle(employee.position).slice(0, 80),
       status: "ACTIVE",

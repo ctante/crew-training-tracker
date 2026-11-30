@@ -8,10 +8,8 @@ import { fieldClass, primaryButton } from "@/components/ui";
 
 export function NewTraineeForm({
   stores,
-  today,
 }: {
   stores: { id: string; number: string; name: string }[];
-  today: string;
 }) {
   const router = useRouter();
   const [error, setError] = useState("");
@@ -28,7 +26,6 @@ export function NewTraineeForm({
           const result = await createTraineeAction({
             name: String(form.get("name") || ""),
             storeId: String(form.get("storeId") || ""),
-            startDate: String(form.get("startDate") || ""),
             language: String(form.get("language") || ""),
             path: String(form.get("path") || ""),
           });
@@ -50,10 +47,6 @@ export function NewTraineeForm({
             </option>
           ))}
         </select>
-      </label>
-      <label className="text-sm font-semibold">
-        Start date
-        <input className={`${fieldClass} mt-1`} type="date" name="startDate" required defaultValue={today} />
       </label>
       <label className="text-sm font-semibold">
         Language

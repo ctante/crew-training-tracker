@@ -62,7 +62,7 @@ function refreshAll() {
 export async function createTraineeAction(input: {
   name: string;
   storeId: string;
-  startDate: string;
+  startDate?: string;
   language: string;
   position?: string;
   path: string;
@@ -346,9 +346,7 @@ export async function bulkSignOffAction(input: {
   mode: "path" | "modules";
   path: string;
   moduleIds: string[];
-  language: "en" | "es";
   completedDate: string;
-  trainerId: string;
 }) {
   try {
     const result = await bulkSignOff(input);
