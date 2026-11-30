@@ -59,7 +59,11 @@ export function dueWeekLabel(start: string): string {
   return `Week of ${weekday} ${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
 }
 
-export function weekChoices(current: string, back = 8, forward = 52) {
+export function nextWeek(current: string): string {
+  return addDays(mondayOf(current), 7);
+}
+
+export function weekChoices(current: string, back = 1, forward = 4) {
   const start = mondayOf(current);
   const choices: { value: string; label: string }[] = [];
   for (let offset = -back; offset <= forward; offset += 1) {
