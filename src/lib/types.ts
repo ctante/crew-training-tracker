@@ -24,6 +24,16 @@ export type StaffMember = {
   isSample: boolean;
 };
 
+export type PathEnrollment = {
+  path: TrainingPath;
+  label: string;
+  startedOn: string;
+  completedOn: string | null;
+  complete: boolean;
+  history: boolean;
+  progress: ProgressSummary;
+};
+
 export type TraineeSummary = {
   id: string;
   name: string;
@@ -95,6 +105,7 @@ export type TraineeDetail = {
   status: string;
   isSample: boolean;
   progress: ProgressSummary;
+  enrollments: PathEnrollment[];
   trainers: TrainerOption[];
   modules: EditorModule[];
   stores: { id: string; number: string; name: string }[];

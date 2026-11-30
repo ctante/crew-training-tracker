@@ -203,11 +203,25 @@ model Trainee {
   employee   Employee?       @relation(fields: [employeeId], references: [id], onDelete: SetNull)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
-  modules   TraineeModule[]
+  modules      TraineeModule[]
+  enrollments  TraineePath[]
 
   @@index([storeId])
   @@index([status])
   @@index([employeeId])
+}
+
+model TraineePath {
+  id          String   @id @default(cuid())
+  traineeId   String
+  trainee     Trainee  @relation(fields: [traineeId], references: [id], onDelete: Cascade)
+  path        String
+  startedOn   String
+  completedOn String?
+  createdAt   DateTime @default(now())
+
+  @@unique([traineeId, path])
+  @@index([traineeId])
 }
 
 model TraineeModule {
