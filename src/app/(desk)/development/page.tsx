@@ -65,6 +65,8 @@ export default async function DevelopmentPage({
             ? "Person restored to the roster."
             : one(params.saved) === "person"
               ? "Person saved."
+              : one(params.saved) === "weeks"
+                ? `Work saved for ${one(params.count) || "several"} weeks.`
               : one(params.saved) === "work"
               ? "Work saved for this week."
               : one(params.saved) === "removed"
@@ -140,6 +142,9 @@ export default async function DevelopmentPage({
         store={data.store}
         position={data.position}
         storeChoices={data.storeChoices}
+        roster={data.roster}
+        weekChoices={data.weekChoices}
+        currentWeek={data.current}
         positions={positions}
         showEveryone={showEveryone}
         everyoneHref={withParams("/development", query, { people: "all" })}
