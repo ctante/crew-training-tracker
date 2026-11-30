@@ -463,6 +463,16 @@ async function correctRosterNames(storeIds: string[]) {
   return { corrected, corrections, ambiguous };
 }
 
+export async function rosterPositionForName(storeId: string, name: string) {
+  const people = await prisma.employee.findMany({ where: { storeId } });
+  const matches = people.filter((person) => employeeNameKey(person.name) === employeeNameKey(name));
+  if (matches.length !== 1) return null;
+  return {
+    employeeId: matches[0].id,
+    position: mapJobTitle(matches[0].position).slice(0, 80),
+  };
+}
+
 export async function linkEmployees() {
   const stores = await prisma.store.findMany({
     include: { employees: true, trainees: true, staff: true },

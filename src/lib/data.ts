@@ -15,7 +15,7 @@ import {
 import { SECTIONS, blockStart, canonicalTrainerPosition, compareTrainers, moduleKind, type SectionId } from "./constants";
 import { parseCsv, toCsv } from "./csv";
 import { prisma } from "./db";
-import { linkEmployees, linkedPosition, mapJobTitle, visibleLinkedWhere } from "./employees";
+import { linkEmployees, linkedPosition, mapJobTitle, rosterPositionForName, visibleLinkedWhere } from "./employees";
 import { hashPassword, verifyPassword } from "./passwords";
 import { matchSharedStorePassword, upsertSharedStoreUser } from "./users";
 import { safeEqual } from "./session";
@@ -509,7 +509,7 @@ export async function createTrainee(input: {
   storeId: string;
   startDate: string;
   language: string;
-  position: string;
+  position?: string;
   path: string;
 }) {
   const name = input.name.trim();
@@ -528,6 +528,8 @@ export async function createTrainee(input: {
     orderBy: { sortOrder: "asc" },
   });
   if (modules.length === 0) throw new Error("The training path is missing modules.");
+  const roster = await rosterPositionForName(store.id, name);
+  const position = (roster?.position || (input.position ?? "").trim()).slice(0, 80);
   const trainee = await prisma.trainee.create({
     data: {
       name,
@@ -535,7 +537,8 @@ export async function createTrainee(input: {
       startDate: input.startDate,
       language,
       path,
-      position: input.position.trim(),
+      position,
+      employeeId: roster?.employeeId,
       status: "ACTIVE",
       isSample: false,
       modules: { create: modules.map((module) => ({ moduleId: module.id })) },
