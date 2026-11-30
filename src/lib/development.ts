@@ -24,6 +24,7 @@ export {
   dueWeekLabel,
   formatHourTotal,
   mondayOf,
+  nextWeek,
   parseWeekLabel,
   preferredWeek,
   weekChoices,
@@ -306,7 +307,7 @@ export async function getDevelopment(filters: { week?: string; store?: string; p
       a.localeCompare(b, "en", { sensitivity: "base" }),
     ),
     storeChoices: choices.map((store) => ({ id: store.id, number: store.number })),
-    weekChoices: weekChoices(mondayOf(todayIso())),
+    weekChoices: weekChoices(mondayOf(todayIso()), 1, 4),
     roster: (
       await prisma.staff.findMany({
         where: {
@@ -490,6 +491,8 @@ export async function addDevelopmentWork(input: {
   const count = input.weeks ?? 1;
   if (!Number.isInteger(count) || count < 1 || count > 52) throw new Error("Enter a number of weeks from 1 to 52.");
   const start = mondayOf(input.weekStart);
+  const allowed = new Set(weekChoices(mondayOf(todayIso()), 1, 4).map((choice) => choice.value));
+  if (!allowed.has(start)) throw new Error("Choose a due week from last week through four weeks ahead.");
   for (let offset = 0; offset < count; offset += 1) {
     const weekStart = addDays(start, offset * 7);
     const week = await prisma.developmentWeek.upsert({

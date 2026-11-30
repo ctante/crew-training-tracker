@@ -7,7 +7,7 @@ import { getReports } from "../src/lib/reports";
 import { chooseDisplayName, linkEmployees, mapJobTitle, namesMatch, parseRosterCsv, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
-import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, importDevelopmentRows, mondayOf, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekLabel } from "../src/lib/development";
+import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, overridesFor, roleDefaults } from "../src/lib/permissions";
 import { saveAppUser } from "../src/lib/users";
 import { loadModuleSeeds } from "../src/lib/module-csv";
@@ -870,6 +870,11 @@ Zed Unqualified,05207,Shift Manager,No
 
   assert.equal(mondayOf("2026-11-20"), "2026-11-16");
   assert.equal(dueWeekLabel("2026-11-30"), "Week of Mon 11/30");
+  assert.equal(nextWeek("2026-11-30"), "2026-12-07");
+  assert.deepEqual(
+    weekChoices("2026-11-30", 1, 4).map((choice) => choice.value),
+    ["2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"],
+  );
   assert.equal(weekLabel("2026-11-23"), "Week of 11/23-11/29");
   assert.equal(weekLabel("2026-11-30"), "Week of 11/30-12/06");
   assert.equal(parseWeekLabel("Week of 11/30-12/06"), "2026-11-30");

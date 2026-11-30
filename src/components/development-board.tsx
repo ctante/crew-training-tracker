@@ -10,7 +10,7 @@ import {
 } from "@/app/actions";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { MAPPED_POSITIONS } from "@/lib/constants";
-import { DEVELOPMENT_ACTIVITY, HOUR_CHOICES, developmentHours, dueWeekLabel, formatHourTotal, type DevelopmentStoreWeek } from "@/lib/development-hours";
+import { DEVELOPMENT_ACTIVITY, HOUR_CHOICES, developmentHours, dueWeekLabel, formatHourTotal, nextWeek, type DevelopmentStoreWeek } from "@/lib/development-hours";
 
 type StoreChoice = { id: string; number: string };
 type RosterPerson = { id: string; name: string; storeId: string; storeNumber: string; position: string };
@@ -104,7 +104,7 @@ export function DevelopmentBoard({
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <label className="text-sm font-semibold">
               Due Week
-              <select className={`${fieldClass} mt-1`} name="dueWeek" defaultValue={currentWeek}>
+              <select className={`${fieldClass} mt-1`} name="dueWeek" defaultValue={nextWeek(currentWeek)}>
                 {weekChoices.map((choice) => (
                   <option key={choice.value} value={choice.value}>
                     {choice.label}
