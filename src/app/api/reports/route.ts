@@ -1,6 +1,6 @@
-import { NextResponse } from "next/server";
+import { downloadFormat, fileResponse } from "@/lib/download-response";
 import { many } from "@/lib/format";
-import { REPORTS, getReports, reportCsv, type ReportKind } from "@/lib/reports";
+import { REPORTS, getReports, reportCsv, reportPdf, type ReportKind } from "@/lib/reports";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +8,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const kind = url.searchParams.get("report");
   if (!kind || !REPORTS.includes(kind as ReportKind)) {
-    return NextResponse.json({ error: "Unknown report." }, { status: 400 });
+    return Response.json({ error: "Unknown report." }, { status: 400 });
   }
   const data = await getReports({
     storeNumbers: many(url.searchParams.getAll("store")),
@@ -17,11 +17,11 @@ export async function GET(request: Request) {
     from: url.searchParams.get("from") ?? undefined,
     to: url.searchParams.get("to") ?? undefined,
   });
+  const format = downloadFormat(url.searchParams.get("format"));
+  if (format === "pdf") {
+    const file = reportPdf(kind as ReportKind, data);
+    return fileResponse(file.filename, file.bytes, "pdf");
+  }
   const file = reportCsv(kind as ReportKind, data);
-  return new NextResponse(file.csv, {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${file.filename}"`,
-    },
-  });
+  return fileResponse(file.filename, file.csv, "csv");
 }

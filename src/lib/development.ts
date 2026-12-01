@@ -3,6 +3,7 @@ import sheet from "./development-sheet.json";
 import { access, allows, assertPermission, isFullAdmin, seesStoreId, visibleStoreNumbers, type Access } from "./access";
 import { canonicalTrainerPosition, compareTrainers, developmentPosition } from "./constants";
 import { parseCsv, toCsv } from "./csv";
+import { renderReportPdf } from "./pdf-report";
 import { prisma } from "./db";
 import {
   convertHours,
@@ -501,7 +502,25 @@ export async function developmentCsv(filters: { week?: string; store?: string; p
     if (store.notes) rows.push(["(Store note)", store.number, "", "", "", store.notes]);
   }
   const span = data.store || "all-stores";
-  return { filename: `development-${span}-${data.weekStart}.csv`, csv: toCsv(rows) };
+  const restaurants = data.store || (data.stores.length > 1 ? data.stores.join(", ") : data.stores[0] || "None");
+  return {
+    filename: `development-${span}-${data.weekStart}.csv`,
+    csv: toCsv(rows),
+    restaurants,
+    filters: [`Due Week: ${data.label}`, `Position: ${data.position || "All Positions"}`],
+  };
+}
+
+export function developmentPdf(file: { csv: string; filename: string; restaurants: string; filters: string[] }) {
+  const parsed = parseCsv(file.csv);
+  const bytes = renderReportPdf({
+    title: "Development",
+    restaurants: file.restaurants,
+    filters: file.filters,
+    headers: parsed[0] ?? [],
+    rows: parsed.slice(1),
+  });
+  return { filename: file.filename.replace(/\.csv$/, ".pdf"), bytes };
 }
 
 export async function addDevelopmentWork(input: {
