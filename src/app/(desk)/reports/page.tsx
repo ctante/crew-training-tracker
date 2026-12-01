@@ -1,24 +1,28 @@
-import Link from "next/link";
-import { CollapsibleSections } from "@/components/collapsible-sections";
-import { DateRangeFilters } from "@/components/date-range-filters";
-import { StoreMultiSelect } from "@/components/store-multi-select";
+import type { ReactNode } from "react";
+import { ReportFilters } from "@/components/report-filters";
 import { DownloadChoices } from "@/components/download-choices";
+import { PrintButton } from "@/components/print-button";
 import { PageHeader } from "@/components/ui";
-import { formatShortDate, many, one, storeLabel, withParams } from "@/lib/format";
-import { getReports, type ReportKind } from "@/lib/reports";
+import { access, allows } from "@/lib/access";
+import { parseCsv } from "@/lib/csv";
+import { developmentCsv, getDevelopment, mondayOf, weekChoices } from "@/lib/development";
+import { many, one, storeLabel, todayIso } from "@/lib/format";
+import { REPORTS, getReports, reportCsv, reportHeading, type ReportKind } from "@/lib/reports";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Reports" };
 
-const TABS: { id: ReportKind; label: string }[] = [
-  { id: "completion", label: "Completion" },
-  { id: "overdue", label: "Overdue" },
-  { id: "trainers", label: "Trainers" },
-  { id: "time", label: "Time to Complete" },
-  { id: "path", label: "Needs a Path" },
-  { id: "modules", label: "By Module" },
-];
+const LABELS: Record<ReportKind, string> = {
+  completion: "Completion",
+  overdue: "Overdue",
+  trainers: "Trainers",
+  time: "Time to Complete",
+  path: "Needs a Path",
+  modules: "By Module",
+  schedule: "Individual Schedule",
+  development: "Development",
+};
 
 export default async function ReportsPage({
   searchParams,
@@ -26,248 +30,211 @@ export default async function ReportsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const report = (TABS.some((tab) => tab.id === one(params.report)) ? one(params.report) : "completion") as ReportKind;
+  const canDevelopment = allows(await access(), "view_development");
+  const requestedKind = one(params.report);
+  const report = (
+    REPORTS.includes(requestedKind as ReportKind) && (requestedKind !== "development" || canDevelopment) ? requestedKind : "completion"
+  ) as ReportKind;
   const requested = many(params.store);
-  const entire = one(params.org) === "1" || requested.length === 0;
+  const none = one(params.org) === "0";
+  const entire = !none && (one(params.org) === "1" || requested.length === 0);
   const range = one(params.range) || "all";
-  const data = await getReports({
-    storeNumbers: requested,
-    entireOrg: entire,
-    range,
-    from: one(params.from),
-    to: one(params.to),
-  });
-  const query = {
-    report,
-    range: data.range,
-    from: data.range === "custom" ? data.start : "",
-    to: data.range === "custom" ? data.end : "",
-    org: data.entireOrg ? "1" : "",
-    store: data.entireOrg || data.locked ? "" : data.selected.join(","),
-  };
-  const csv = new URLSearchParams();
-  csv.set("report", report);
-  if (data.entireOrg) csv.set("org", "1");
-  else data.selected.forEach((number) => csv.append("store", number));
-  if (data.range !== "all") csv.set("range", data.range);
-  if (data.range === "custom") {
-    csv.set("from", data.start);
-    csv.set("to", data.end);
-  }
+  const moduleFilter = one(params.moduleFilter) === "1";
+  const moduleSortOrders = moduleFilter
+    ? many(params.module)
+        .map((value) => Number(value))
+        .filter((value) => Number.isInteger(value))
+    : null;
+  const personFilter = one(params.personFilter) === "1";
+  const personIds = personFilter ? many(params.person) : null;
+  const reports = REPORTS.filter((id) => id !== "development" || canDevelopment).map((id) => ({ id, label: LABELS[id] }));
 
-  return (
-    <div>
-      <PageHeader
-        kicker="Reports"
-        title={TABS.find((tab) => tab.id === report)?.label ?? "Reports"}
-        description={description(report)}
-        actions={
-          <DownloadChoices
-            csvHref={`/api/reports?${csv.toString()}`}
-            pdfHref={`/api/reports?${new URLSearchParams([...csv.entries(), ["format", "pdf"]]).toString()}`}
+  if (report === "development") {
+    const data = await getDevelopment({
+      week: one(params.week),
+      storeNumbers: entire ? undefined : requested,
+      none,
+      position: one(params.position),
+      staffIds: personIds,
+    });
+    const file = await developmentCsv({
+      week: data.weekStart,
+      storeNumbers: entire ? undefined : data.selectedStores,
+      none: data.selectedStores.length === 0,
+      position: data.position,
+      staffIds: personIds,
+      includeEmpty: one(params.rows) === "all",
+    });
+    const parsed = parseCsv(file.csv);
+    const weeks = weekChoices(mondayOf(todayIso()), 1, 4);
+    if (!weeks.some((item) => item.value === data.weekStart)) weeks.unshift({ value: data.weekStart, label: data.label });
+    return (
+      <ReportScreen
+        title={LABELS.development}
+        description="Development hours and activities for the due week. Each activity is its own row. The table, CSV, PDF, and print use the same rows."
+        heading={{ title: "Development", restaurants: file.restaurants, filters: file.filters }}
+        headers={parsed[0] ?? []}
+        rows={parsed.slice(1)}
+        download={downloadQuery({
+          report,
+          entire,
+          none: data.selectedStores.length === 0,
+          stores: data.selectedStores,
+          week: data.weekStart,
+          position: data.position,
+          personIds,
+          rows: one(params.rows) === "all" ? "all" : "",
+        })}
+        filters={
+          <ReportFilters
+            report={report}
+            reports={reports}
+            stores={data.stores}
+            selectedStores={data.selectedStores}
+            entireOrg={entire && data.selectedStores.length === data.stores.length}
+            locked={!data.canChooseStores}
+            restaurantLabel={data.canChooseStores ? "All Restaurants" : storeLabel(data.selectedStores[0] ?? "")}
+            people={data.peopleChoices}
+            selectedPeople={personIds}
+            modules={[]}
+            selectedModules={null}
+            path=""
+            position={data.position}
+            positions={data.positionOptions}
+            range="all"
+            from=""
+            to=""
+            week={data.weekStart}
+            weeks={weeks}
+            rows={one(params.rows) === "all" ? "all" : "work"}
+            showDates={false}
+            showModules={false}
+            showPath={false}
+            showWeek
+            showRows
           />
         }
       />
-      <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
-        {TABS.map((tab) => (
-          <Link
-            key={tab.id}
-            href={withParams("/reports", query, { report: tab.id })}
-            className={`inline-flex min-h-10 shrink-0 items-center rounded-full border px-3 text-sm font-semibold ${
-              report === tab.id ? "border-bark bg-bark text-white" : "border-line bg-card"
-            }`}
-          >
-            {tab.label}
-          </Link>
-        ))}
-      </div>
-      {data.locked ? (
-        <p className="mb-4 text-sm text-ink/70">Showing {storeLabel(data.selected[0] ?? "")} only.</p>
-      ) : (
-        <div className="mb-4">
-          <StoreMultiSelect
-            stores={data.stores}
-            selected={data.selected}
-            entireOrg={data.entireOrg}
-            allLabel={data.orgWide ? "Entire org" : "Your restaurants"}
-            hidden={{ report, range: data.range === "all" ? "" : data.range, from: query.from, to: query.to }}
-          />
-        </div>
-      )}
-      {report === "trainers" || report === "time" ? (
-        <DateRangeFilters path="/reports" query={query} range={data.range} start={data.start} end={data.end} includeAll />
-      ) : (
-        <p className="text-sm text-ink/60">Current snapshot. This report does not use the date range.</p>
-      )}
-      <div className="mt-5">{renderReport(report, data)}</div>
-    </div>
-  );
-}
+    );
+  }
 
-function description(report: ReportKind) {
-  if (report === "completion") return "Trainees, average percent complete, how many finished and are still active on the roster, how many are still in progress, and overdue sessions.";
-  if (report === "overdue") return "Sessions dated before today that are not done, by restaurant and by trainer.";
-  if (report === "trainers") return "Sessions marked done in the selected dates, counted for each trainer.";
-  if (report === "time") return "Days from the start date to Foundation done, and to the first path done.";
-  if (report === "modules") return "Each module, only for trainees whose path includes it. Open a module to see who is done and who is not.";
-  return "Trainees who still need a Service or Production path.";
-}
-
-function renderReport(report: ReportKind, data: Awaited<ReturnType<typeof getReports>>) {
-  if (report === "completion") {
-    return (
-      <Table
-        headers={["Store", "Trainees", "Avg %", "Completed", "In progress", "Overdue sessions"]}
-        rows={[
-          ...data.completion.map((row) => [
-            storeLabel(row.storeNumber),
-            row.trainees,
-            `${row.average}%`,
-            row.completed,
-            row.inProgress,
-            row.overdueSessions,
-          ]),
-          [
-            data.completionTotal.storeNumber,
-            data.completionTotal.trainees,
-            `${data.completionTotal.average}%`,
-            data.completionTotal.completed,
-            data.completionTotal.inProgress,
-            data.completionTotal.overdueSessions,
-          ],
-        ]}
-      />
-    );
-  }
-  if (report === "overdue") {
-    return (
-      <div className="space-y-6">
-        <section>
-          <h2 className="font-display text-2xl">By Restaurant</h2>
-          <Table
-            headers={["Store", "Overdue Sessions"]}
-            rows={[
-              ...data.overdueByStore.map((row) => [storeLabel(row.storeNumber), row.count]),
-              [data.completionTotal.storeNumber, data.overdueTotal],
-            ]}
-          />
-        </section>
-        <section>
-          <h2 className="font-display text-2xl">By Trainer</h2>
-          <Table
-            headers={["Store", "Trainer", "Overdue Sessions"]}
-            rows={[
-              ...data.overdueByTrainer.map((row) => [storeLabel(row.storeNumber), row.label, row.count]),
-              [data.completionTotal.storeNumber, "Total", data.overdueTotal],
-            ]}
-          />
-        </section>
-      </div>
-    );
-  }
-  if (report === "trainers") {
-    return (
-      <Table
-        headers={["Store", "Trainer", "Sessions completed"]}
-        rows={[
-          ...data.trainerActivity.map((row) => [storeLabel(row.storeNumber), row.label, row.count]),
-          [data.completionTotal.storeNumber, "Total", data.trainerActivityTotal],
-        ]}
-      />
-    );
-  }
-  if (report === "modules") return <ModuleReport rows={data.moduleRows} />;
-  if (report === "time") {
-    return (
-      <Table
-        headers={["Store", "Trainee", "Start", "Foundation done", "Path done", "Days to Foundation", "Days to path"]}
-        rows={data.timeRows.map((row) => [
-          row.kind === "trainee" ? storeLabel(row.storeNumber) : row.storeNumber,
-          row.traineeName,
-          row.startDate ? formatShortDate(row.startDate) : "",
-          row.foundationDone ? formatShortDate(row.foundationDone) : "",
-          row.pathDone ? formatShortDate(row.pathDone) : "",
-          row.daysToFoundation ?? "—",
-          row.daysToPath ?? "—",
-        ])}
-      />
-    );
-  }
+  const data = await getReports({
+    storeNumbers: requested,
+    entireOrg: entire,
+    none,
+    range,
+    from: one(params.from),
+    to: one(params.to),
+    query: one(params.q),
+    path: one(params.path),
+    position: one(params.position),
+    moduleSortOrders,
+    personIds,
+  });
+  const file = reportCsv(report, data);
+  const parsed = parseCsv(file.csv);
+  const heading = reportHeading(report, data);
+  const dated = report === "overdue" || report === "trainers" || report === "time";
   return (
-    <Table
-      headers={["Store", "Trainee", "Start", "Foundation %"]}
-      rows={[
-        ...data.needingPath.map((row) => [
-          storeLabel(row.storeNumber),
-          row.traineeName,
-          formatShortDate(row.startDate),
-          `${row.foundationPercent}%`,
-        ]),
-        [data.completionTotal.storeNumber, `${data.needingPath.length} trainees`, "", ""],
-      ]}
-    />
-  );
-}
-
-function ModuleReport({ rows }: { rows: Awaited<ReturnType<typeof getReports>>["moduleRows"] }) {
-  const sections = ["ORIENTATION", "FOUNDATION", "SERVICE", "PRODUCTION"] as const;
-  return (
-    <CollapsibleSections
-      sections={sections.map((section) => {
-        const items = rows.filter((row) => row.section === section);
-        const title = items[0]?.sectionTitle ?? section;
-        return {
-          id: section,
-          title,
-          count: `${items.length} module${items.length === 1 ? "" : "s"}`,
-          body:
-            items.length === 0 ? (
-              <p className="text-sm text-ink/60">No modules in this section yet.</p>
-            ) : (
-              <div className="space-y-2">
-                {items.map((row) => (
-                  <details key={`${row.section}-${row.sortOrder}`} className="rounded-3xl border border-line bg-card p-4">
-                    <summary className="cursor-pointer">
-                      <span className="font-semibold">{row.name}</span>
-                      <span className="mt-1 block text-sm text-ink/70">
-                        {row.percent}% · {row.completed} completed · {row.notCompleted} not completed · {row.eligible} on this path · {row.scheduled} scheduled · {row.overdue} overdue
-                      </span>
-                    </summary>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      <NameList title="Completed" names={row.completedNames} />
-                      <NameList title="Not Completed" names={row.openNames} />
-                    </div>
-                  </details>
-                ))}
-              </div>
-            ),
-        };
+    <ReportScreen
+      title={LABELS[report]}
+      description={description(report)}
+      heading={heading}
+      headers={parsed[0] ?? []}
+      rows={parsed.slice(1)}
+      download={downloadQuery({
+        report,
+        entire: data.entireOrg,
+        none: data.selected.length === 0,
+        stores: data.selected,
+        range: data.range,
+        from: data.range === "custom" ? data.start : "",
+        to: data.range === "custom" ? data.end : "",
+        path: data.path,
+        position: data.position,
+        personIds: data.personIds,
+        moduleSortOrders: data.moduleSortOrders,
       })}
+      filters={
+        <ReportFilters
+          report={report}
+          reports={reports}
+          stores={data.stores}
+          selectedStores={data.selected}
+          entireOrg={data.entireOrg}
+          locked={data.locked}
+          restaurantLabel={data.orgWide ? "All Restaurants" : "Your Restaurants"}
+          people={data.peopleChoices}
+          selectedPeople={data.personIds}
+          modules={data.moduleChoices}
+          selectedModules={data.moduleSortOrders}
+          path={data.path}
+          position={data.position}
+          positions={data.positionChoices}
+          range={data.range}
+          from={data.range === "custom" ? data.start : ""}
+          to={data.range === "custom" ? data.end : ""}
+          week=""
+          weeks={[]}
+          rows="work"
+          showDates={dated}
+          showModules
+          showPath={report !== "path"}
+          showWeek={false}
+          showRows={false}
+        />
+      }
     />
   );
 }
 
-function NameList({ title, names }: { title: string; names: string[] }) {
+function ReportScreen({
+  title,
+  description,
+  heading,
+  headers,
+  rows,
+  download,
+  filters,
+}: {
+  title: string;
+  description: string;
+  heading: { title: string; restaurants: string; filters: string[] };
+  headers: string[];
+  rows: string[][];
+  download: string;
+  filters: ReactNode;
+}) {
   return (
     <div>
-      <h3 className="text-sm font-semibold">{title}</h3>
-      {names.length === 0 ? (
-        <p className="mt-1 text-sm text-ink/60">None</p>
-      ) : (
-        <ul className="mt-1 space-y-1 text-sm">
-          {names.map((name) => (
-            <li key={name}>{name}</li>
-          ))}
-        </ul>
-      )}
+      <div className="print:hidden">
+        <PageHeader kicker="Reports" title={title} description={description} />
+        {filters}
+      </div>
+      <div className="mt-5 hidden print:block">
+        <h1 className="font-display text-3xl">{heading.title}</h1>
+        <p className="mt-2 text-sm">Restaurants: {heading.restaurants}</p>
+        {heading.filters.map((line) => (
+          <p key={line} className="text-sm">
+            {line}
+          </p>
+        ))}
+      </div>
+      <div className="mt-5 print:mt-4">
+        <div className="mb-3 flex flex-wrap gap-2 print:hidden">
+          <DownloadChoices csvHref={`/api/reports?${download}`} pdfHref={`/api/reports?${download}${download ? "&" : ""}format=pdf`} />
+          <PrintButton />
+        </div>
+        <ResultTable headers={headers} rows={rows} />
+      </div>
     </div>
   );
 }
 
-function Table({ headers, rows }: { headers: string[]; rows: (string | number)[][] }) {
+function ResultTable({ headers, rows }: { headers: string[]; rows: string[][] }) {
   return (
-    <div className="overflow-x-auto rounded-3xl border border-line bg-card">
-      <table className="min-w-full text-left text-sm">
+    <div className="overflow-x-auto rounded-3xl border border-line bg-card print:overflow-visible print:border-0">
+      <table className="w-full min-w-full text-left text-sm">
         <thead className="border-b border-line text-xs uppercase tracking-[0.12em] text-ink/50">
           <tr>
             {headers.map((header) => (
@@ -280,15 +247,15 @@ function Table({ headers, rows }: { headers: string[]; rows: (string | number)[]
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td className="px-3 py-6 text-ink/60" colSpan={headers.length}>
+              <td className="px-3 py-6 text-ink/60" colSpan={Math.max(headers.length, 1)}>
                 Nothing in this selection.
               </td>
             </tr>
           ) : (
             rows.map((row, index) => (
-              <tr key={`${row.join("-")}-${index}`} className={index === rows.length - 1 ? "border-t border-line font-semibold" : "border-t border-line/70"}>
+              <tr key={`${row.join("-")}-${index}`} className="border-t border-line/70">
                 {row.map((cell, cellIndex) => (
-                  <td key={cellIndex} className="px-3 py-3">
+                  <td key={cellIndex} className="px-3 py-3 align-top">
                     {cell}
                   </td>
                 ))}
@@ -299,4 +266,54 @@ function Table({ headers, rows }: { headers: string[]; rows: (string | number)[]
       </table>
     </div>
   );
+}
+
+function description(report: ReportKind) {
+  if (report === "completion") return "Trainees, average percent complete, finished and still active, still in progress, and overdue sessions.";
+  if (report === "overdue") return "Sessions dated before today that are not done. A date range keeps only sessions inside those dates.";
+  if (report === "trainers") return "Sessions marked done in the selected dates, counted for each trainer.";
+  if (report === "time") return "Days from the start date to Foundation done, and to the first path done. A date range keeps people who finished Foundation or a path in those dates.";
+  if (report === "modules") return "Each module for the selected people whose path includes it.";
+  if (report === "schedule") return "The Individual Training Schedule for the selected people. Finished paths stay hidden, the same as on the person's page.";
+  return "Trainees who still need a Service or Production path.";
+}
+
+function downloadQuery(input: {
+  report: string;
+  entire: boolean;
+  none: boolean;
+  stores: string[];
+  week?: string;
+  range?: string;
+  from?: string;
+  to?: string;
+  path?: string;
+  position?: string;
+  personIds?: string[] | null;
+  moduleSortOrders?: number[] | null;
+  rows?: string;
+}) {
+  const csv = new URLSearchParams();
+  csv.set("report", input.report);
+  if (input.entire) csv.set("org", "1");
+  else if (input.none || input.stores.length === 0) csv.set("org", "0");
+  else input.stores.forEach((number) => csv.append("store", number));
+  if (input.week) csv.set("week", input.week);
+  if (input.range && input.range !== "all") csv.set("range", input.range);
+  if (input.range === "custom" && input.from && input.to) {
+    csv.set("from", input.from);
+    csv.set("to", input.to);
+  }
+  if (input.path) csv.set("path", input.path);
+  if (input.position) csv.set("position", input.position);
+  if (input.personIds) {
+    csv.set("personFilter", "1");
+    input.personIds.forEach((id) => csv.append("person", id));
+  }
+  if (input.moduleSortOrders) {
+    csv.set("moduleFilter", "1");
+    input.moduleSortOrders.forEach((order) => csv.append("module", String(order)));
+  }
+  if (input.rows) csv.set("rows", input.rows);
+  return csv.toString();
 }

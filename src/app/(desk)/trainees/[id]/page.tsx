@@ -2,7 +2,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addSecondPathAction, changeLanguageAction, deleteTraineeAction, setTraineePathAction, updateTraineeAction } from "@/app/actions";
 import { TraineeEditor } from "@/components/trainee-editor";
-import { DownloadChoices } from "@/components/download-choices";
 import { Flag, Flash, PageHeader, ProgressBar, fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { SECTION_TITLES, languageName } from "@/lib/constants";
 import { access, allows } from "@/lib/access";
@@ -34,7 +33,6 @@ export default async function TraineePage({
   const canEdit = allows(who, "trainees_edit");
   const canDeactivate = allows(who, "trainees_deactivate");
   const canPaths = allows(who, "paths");
-  const canExport = allows(who, "export");
   const today = todayIso();
   const saved = one(query.saved);
   const notice =
@@ -54,11 +52,6 @@ export default async function TraineePage({
         kicker={`${storeLabel(trainee.storeNumber)} · ${trainee.name}`}
         title="Individual Training Schedule (ITS)"
         description={`${trainee.pathLabel} · ${languageName(trainee.language)} · started ${trainee.startDate}`}
-        actions={
-          canExport ? (
-            <DownloadChoices csvHref={`/api/export/${trainee.id}`} pdfHref={`/api/export/${trainee.id}?format=pdf`} />
-          ) : null
-        }
       />
       <Flash error={one(query.error)} notice={notice} />
       <div className="mb-4 flex flex-wrap gap-2">
