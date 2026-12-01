@@ -4,7 +4,7 @@ import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrain
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
 import { getReports } from "../src/lib/reports";
-import { chooseDisplayName, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
+import { chooseDisplayName, employeeOnRosterList, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
 import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
@@ -20,6 +20,13 @@ async function main() {
   assert.equal(onActiveRoster({ employeeId: null, employee: null }), true);
   assert.equal(onActiveRoster({ employeeId: "e", employee: { active: true } }), true);
   assert.equal(onActiveRoster({ employeeId: "e", employee: { active: false } }), false);
+  assert.equal(rosterList(undefined), "active");
+  assert.equal(rosterList("1"), "all");
+  assert.equal(rosterList("only"), "only");
+  assert.equal(employeeOnRosterList(false, "active"), false);
+  assert.equal(employeeOnRosterList(false, "all"), true);
+  assert.equal(employeeOnRosterList(true, "only"), false);
+  assert.equal(employeeOnRosterList(false, "only"), true);
   assert.equal(mapJobTitle("BACKUP MAINTENANCE PERSON"), "Crew Person");
   assert.equal(mapJobTitle("CERT. SWING MGR."), "Cert. Swing Mgr.");
   assert.equal(mapJobTitle("CREW PERSON"), "Crew Person");

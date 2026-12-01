@@ -747,6 +747,26 @@ export async function normalizeStoredPersonNames() {
   return { employees, trainees, trainers, examples };
 }
 
+export type RosterList = "active" | "all" | "only";
+
+export function rosterList(value: string | undefined): RosterList {
+  if (value === "only") return "only";
+  if (value === "1" || value === "all") return "all";
+  return "active";
+}
+
+export function rosterListParam(list: RosterList) {
+  if (list === "all") return "1";
+  if (list === "only") return "only";
+  return "";
+}
+
+export function employeeOnRosterList(active: boolean, list: RosterList) {
+  if (list === "only") return !active;
+  if (list === "active") return active;
+  return true;
+}
+
 export async function listEmployees() {
   const who = await access();
   if (who.role !== "admin") throw new Error("Only an admin can open the employee roster.");

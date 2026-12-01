@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { addEmployeeAction, deactivateEmployeeAction, dismissRosterCorrectionsAction, importEmployeesAction, updateEmployeeAction } from "@/app/actions";
+import { activateEmployeeAction, addEmployeeAction, deactivateEmployeeAction, dismissRosterCorrectionsAction, importEmployeesAction, updateEmployeeAction } from "@/app/actions";
 import { AdminNav } from "@/components/admin-nav";
 import { CollapsibleSections } from "@/components/collapsible-sections";
 import { ConfirmSubmit } from "@/components/confirm-submit";
@@ -7,7 +7,7 @@ import { EmployeeNameField } from "@/components/employee-name-field";
 import { PositionSelect } from "@/components/position-select";
 import { Flash, PageHeader, fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { access } from "@/lib/access";
-import { listEmployees, positionChoices, recentRosterNotes } from "@/lib/employees";
+import { employeeOnRosterList, listEmployees, positionChoices, recentRosterNotes, rosterList, rosterListParam } from "@/lib/employees";
 import { listStoreChoices } from "@/lib/data";
 import { one, storeLabel } from "@/lib/format";
 
@@ -32,12 +32,13 @@ export default async function EmployeesPage({
   const storeFilter = one(params.store);
   const positionFilter = one(params.position);
   const query = one(params.q).trim().toLowerCase();
-  const showInactive = one(params.inactive) === "1";
+  const list = rosterList(one(params.inactive));
+  const inactiveValue = rosterListParam(list);
   const filterPositions = [...new Set(people.map((person) => person.position).filter(Boolean))].sort((a, b) =>
     a.localeCompare(b, "en", { sensitivity: "base" }),
   );
   const shown = people.filter((person) => {
-    if (!showInactive && !person.active) return false;
+    if (!employeeOnRosterList(person.active, list)) return false;
     if (storeFilter && storeFilter !== "all" && person.store.number !== storeFilter) return false;
     if (positionFilter && positionFilter !== "all" && person.position !== positionFilter) return false;
     if (query && !person.name.toLowerCase().includes(query)) return false;
@@ -53,7 +54,7 @@ export default async function EmployeesPage({
       <PageHeader
         kicker="Admin"
         title="Employee Roster"
-        description="Inactive employees stay saved, including training under their name. They stay off the board, trainees, schedule, reports, development, and sign-off. Show Inactive here is only so an admin can mark someone active again. A roster sync does the same when they are rehired."
+        description="Inactive employees stay saved, including training under their name. They stay off the board, trainees, schedule, reports, development, and sign-off. People can show Active, Active and Inactive, or Only Inactive."
       />
       <Flash
         error={one(params.error)}
@@ -65,7 +66,9 @@ export default async function EmployeesPage({
               ? "Employee saved."
               : one(params.saved) === "inactive"
                 ? "Employee marked inactive."
-                : "")
+                : one(params.saved) === "active"
+                  ? "Employee marked active."
+                  : "")
         }
       />
       <form action="/admin/employees" className="mb-4 flex flex-wrap items-end gap-3">
@@ -95,20 +98,24 @@ export default async function EmployeesPage({
           Name
           <input className={`${fieldClass} mt-1`} name="q" defaultValue={one(params.q)} placeholder="Search" />
         </label>
-        {showInactive ? <input type="hidden" name="inactive" value="1" /> : null}
+        <label className="text-sm font-semibold">
+          People
+          <select className={`${fieldClass} mt-1`} name="inactive" defaultValue={inactiveValue || "active"}>
+            <option value="active">Active</option>
+            <option value="1">Active and Inactive</option>
+            <option value="only">Only Inactive</option>
+          </select>
+        </label>
         <button className={primaryButton} type="submit">
           Apply
         </button>
-        <a className={ghostButton} href={showInactive ? "/admin/employees" : "/admin/employees?inactive=1"}>
-          {showInactive ? "Hide Inactive" : "Show Inactive"}
-        </a>
       </form>
       <form action={addEmployeeAction} className="mb-6 rounded-3xl border border-line bg-card p-4">
         <h2 className="font-display text-2xl">Add Employee</h2>
         <input type="hidden" name="returnStore" value={storeFilter} />
         <input type="hidden" name="returnPosition" value={positionFilter} />
         <input type="hidden" name="returnQ" value={one(params.q)} />
-        {showInactive ? <input type="hidden" name="inactive" value="1" /> : null}
+        {inactiveValue ? <input type="hidden" name="inactive" value={inactiveValue} /> : null}
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <label className="text-sm font-semibold">
             Store
@@ -139,7 +146,7 @@ export default async function EmployeesPage({
           <input type="hidden" name="returnStore" value={storeFilter} />
           <input type="hidden" name="returnPosition" value={positionFilter} />
           <input type="hidden" name="returnQ" value={one(params.q)} />
-          {showInactive ? <input type="hidden" name="inactive" value="1" /> : null}
+          {inactiveValue ? <input type="hidden" name="inactive" value={inactiveValue} /> : null}
           <input className="text-sm" type="file" name="file" accept=".csv,text/csv" required />
           <button className={primaryButton} type="submit">
             Import
@@ -154,7 +161,7 @@ export default async function EmployeesPage({
               <input type="hidden" name="returnStore" value={storeFilter} />
               <input type="hidden" name="returnPosition" value={positionFilter} />
               <input type="hidden" name="returnQ" value={one(params.q)} />
-              {showInactive ? <input type="hidden" name="inactive" value="1" /> : null}
+              {inactiveValue ? <input type="hidden" name="inactive" value={inactiveValue} /> : null}
               <button className={ghostButton} type="submit">
                 Dismiss
               </button>
@@ -199,7 +206,7 @@ export default async function EmployeesPage({
                           <input type="hidden" name="returnStore" value={storeFilter} />
                           <input type="hidden" name="returnPosition" value={positionFilter} />
                           <input type="hidden" name="returnQ" value={one(params.q)} />
-                          {showInactive ? <input type="hidden" name="inactive" value="1" /> : null}
+                          {inactiveValue ? <input type="hidden" name="inactive" value={inactiveValue} /> : null}
                           <input className={fieldClass} name="name" defaultValue={person.name} required />
                         </form>
                         {person.active ? "" : <span className="text-xs font-semibold text-ink/50">Inactive</span>}
@@ -218,12 +225,23 @@ export default async function EmployeesPage({
                               <input type="hidden" name="returnStore" value={storeFilter} />
                               <input type="hidden" name="returnPosition" value={positionFilter} />
                               <input type="hidden" name="returnQ" value={one(params.q)} />
-                              {showInactive ? <input type="hidden" name="inactive" value="1" /> : null}
+                              {inactiveValue ? <input type="hidden" name="inactive" value={inactiveValue} /> : null}
                               <button className={ghostButton} type="submit">
                                 Deactivate
                               </button>
                             </ConfirmSubmit>
-                          ) : null}
+                          ) : (
+                            <ConfirmSubmit action={activateEmployeeAction} message={`Activate ${person.name}? Their saved training shows again.`}>
+                              <input type="hidden" name="id" value={person.id} />
+                              <input type="hidden" name="returnStore" value={storeFilter} />
+                              <input type="hidden" name="returnPosition" value={positionFilter} />
+                              <input type="hidden" name="returnQ" value={one(params.q)} />
+                              {inactiveValue ? <input type="hidden" name="inactive" value={inactiveValue} /> : null}
+                              <button className={ghostButton} type="submit">
+                                Activate
+                              </button>
+                            </ConfirmSubmit>
+                          )}
                         </div>
                       </td>
                     </tr>
