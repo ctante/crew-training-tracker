@@ -536,17 +536,31 @@ export async function developmentCsv(filters: {
   query?: string;
   staffIds?: string[] | null;
   includeEmpty?: boolean;
+  statuses?: string[] | null;
 }) {
   const data = await getDevelopment(filters);
-  const rows = [["Employee", "Restaurant", "Position", "Due Week", "Training Hours Needed", "Development Activity", "Comments"]];
+  const singlePerson = filters.staffIds?.length === 1;
+  const rows = singlePerson
+    ? [["Activity", "Hours", "Comments", "Due Week", "Status"]]
+    : [["Restaurant", "Person", "Position", "Activity", "Hours", "Comments", "Due Week", "Status"]];
   for (const store of data.sections) {
     for (const person of store.people) {
       const hasWork = Boolean(person.hours || person.trainingNeeded || person.comments);
-      if (!filters.includeEmpty && !hasWork) continue;
-      if (filters.includeEmpty && !hasWork && !person.active) continue;
-      rows.push([person.name, store.number, person.position, data.label, person.hours, person.trainingNeeded, person.comments]);
+      const status = hasWork ? "Has Work" : "No Work";
+      if (filters.statuses) {
+        if (filters.statuses.length === 0) continue;
+        if (!filters.statuses.includes(status)) continue;
+      } else {
+        if (!filters.includeEmpty && !hasWork) continue;
+        if (filters.includeEmpty && !hasWork && !person.active) continue;
+      }
+      rows.push(
+        singlePerson
+          ? [person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", data.label, status]
+          : [store.number, person.name, person.position, person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", data.label, status],
+      );
     }
-    if (store.notes) rows.push(["(Store note)", store.number, "", "", "", store.notes]);
+    if (store.notes && !singlePerson) rows.push(["Store note", store.number, "", store.notes, "", "", data.label, ""]);
   }
   const span = data.selectedStores.length === 1 ? data.selectedStores[0] : data.selectedStores.length ? "selected-stores" : "no-stores";
   const restaurants = filters.none
@@ -565,6 +579,7 @@ export async function developmentCsv(filters: {
       `Person: ${data.personLabel}`,
       `Position: ${data.position || "All Positions"}`,
       filters.includeEmpty ? "Rows: Everyone" : "Rows: With Work",
+      `Status: ${!filters.statuses ? "All Statuses" : filters.statuses.length === 0 ? "No Statuses" : filters.statuses.join(", ")}`,
     ],
   };
 }
