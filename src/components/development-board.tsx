@@ -97,7 +97,7 @@ export function DevelopmentBoard({
       {addingWork && canEdit ? (
         <form action={addDevelopmentWorkAction} className="mb-4 rounded-3xl border border-line bg-card p-4 print:hidden">
           <h2 className="font-display text-2xl">Add Work</h2>
-          <p className="mt-1 text-sm text-ink/70">Records hours, a development activity, or a comment for someone already on the roster.</p>
+          <p className="mt-1 text-sm text-ink/70">Records hours, a development activity, or a comment for someone already on the roster. A person can have more than one activity in the same Due Week.</p>
           <input type="hidden" name="week" value={week} />
           <input type="hidden" name="returnStore" value={store} />
           <input type="hidden" name="returnPosition" value={position} />
@@ -261,7 +261,8 @@ export function DevelopmentBoard({
                 >
                   <span className="font-display text-3xl">{item.number}</span>
                   <span className="text-sm font-semibold">
-                    {item.people.length} {item.people.length === 1 ? "person" : "people"} · {formatHourTotal(item.hoursTotal)} hours
+                    {new Set(item.people.map((person) => person.id)).size}{" "}
+                    {new Set(item.people.map((person) => person.id)).size === 1 ? "person" : "people"} · {formatHourTotal(item.hoursTotal)} hours
                   </span>
                 </button>
                 <div className={expanded ? "px-4 pb-4" : "hidden px-4 pb-4 print:block"}>
@@ -290,19 +291,21 @@ export function DevelopmentBoard({
                         </tr>
                       </thead>
                       <tbody>
-                        {item.people.map((person) => {
+                        {item.people.map((person, index) => {
                           const working = hasWork(person);
                           const editForm = `person-${person.id}`;
                           const removeForm = `remove-${person.id}`;
                           const restoreForm = `restore-${person.id}`;
+                          const fieldId = person.entryId ? `entry:${person.entryId}` : `staff:${person.id}`;
+                          const firstForPerson = item.people.findIndex((row) => row.id === person.id) === index;
                           return (
-                            <tr key={person.id} className={working ? "bg-sun/50" : undefined}>
+                            <tr key={person.rowKey} className={working ? "bg-sun/50" : undefined}>
                               <td className="py-2 pr-3 align-top font-semibold">
                                 <span className={managePeople ? "hidden print:inline" : undefined}>
                                   {person.name}
                                   {person.active ? "" : " · Removed"}
                                 </span>
-                                {managePeople ? (
+                                {managePeople && firstForPerson ? (
                                   <div className="print:hidden">
                                     <input type="hidden" name="id" value={person.id} form={editForm} />
                                     <input type="hidden" name="week" value={week} form={editForm} />
@@ -343,7 +346,7 @@ export function DevelopmentBoard({
                               <td className="py-2 pr-3 align-top">{hasWork(person) ? dueWeekLabel(week) : ""}</td>
                               <td className="py-2 pr-3 align-top">
                                 <span className={managePeople ? "hidden print:inline" : undefined}>{person.position}</span>
-                                {managePeople ? (
+                                {managePeople && firstForPerson ? (
                                   <select
                                     className={`${fieldClass} print:hidden`}
                                     name="position"
@@ -364,7 +367,7 @@ export function DevelopmentBoard({
                                 {showAll ? (
                                   <select
                                     className={`${fieldClass} w-28`}
-                                    name={`hours:${person.id}`}
+                                    name={`hours:${fieldId}`}
                                     defaultValue={person.hours}
                                     aria-label={`Hours for ${person.name}`}
                                   >
@@ -386,7 +389,7 @@ export function DevelopmentBoard({
                                 {showAll ? (
                                   <select
                                     className={fieldClass}
-                                    name={`training:${person.id}`}
+                                    name={`training:${fieldId}`}
                                     defaultValue={tasks.includes(person.trainingNeeded) ? person.trainingNeeded : ""}
                                     aria-label={`${DEVELOPMENT_ACTIVITY.en} for ${person.name}`}
                                   >
@@ -408,7 +411,7 @@ export function DevelopmentBoard({
                                 {showAll ? (
                                   <textarea
                                     className={`${fieldClass} min-h-16`}
-                                    name={`comments:${person.id}`}
+                                    name={`comments:${fieldId}`}
                                     defaultValue={person.comments}
                                     aria-label={`Comments for ${person.name}`}
                                   />
@@ -416,7 +419,7 @@ export function DevelopmentBoard({
                                   <span className="whitespace-pre-wrap">{person.comments}</span>
                                 )}
                               </td>
-                              {managePeople ? (
+                              {managePeople && firstForPerson ? (
                                 <td className="py-2 align-top print:hidden">
                                   {person.active ? (
                                     <button className={ghostButton} type="submit" form={removeForm}>
@@ -449,7 +452,7 @@ export function DevelopmentBoard({
       </form>
       {managePeople
         ? sections.flatMap((item) =>
-            item.people.map((person) => (
+            item.people.filter((person, index) => item.people.findIndex((row) => row.id === person.id) === index).map((person) => (
               <div key={person.id}>
                 <form id={`person-${person.id}`} action={updateDevelopmentPersonAction} />
                 <form

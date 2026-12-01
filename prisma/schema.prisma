@@ -156,7 +156,7 @@ model DevelopmentEntry {
   trainingNeeded  String          @default("")
   comments        String          @default("")
 
-  @@unique([weekId, staffId])
+  @@index([weekId, staffId])
   @@index([staffId])
 }
 
