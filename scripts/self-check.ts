@@ -7,7 +7,7 @@ import { getReports } from "../src/lib/reports";
 import { chooseDisplayName, employeeOnRosterList, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
-import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
+import { addDevelopmentPerson, addDevelopmentWork, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
 import { adminSections } from "../src/lib/access";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, overridesFor, roleDefaults } from "../src/lib/permissions";
 import { changeOwnerPassword } from "../src/lib/owner";
@@ -995,6 +995,46 @@ Zed Unqualified,05207,Shift Manager,No
     ]);
     assert.equal(again.entries, 1);
     assert.equal(await prisma.developmentEntry.count({ where: { staffId: developmentPerson.id } }), 1);
+    await importDevelopmentRows([
+      { storeNumber: "05207", name: "Development Check", hours: "1", comments: "Scheduling", weekStart: "2026-11-23" },
+    ]);
+    assert.equal(await prisma.developmentEntry.count({ where: { staffId: developmentPerson.id } }), 2);
+    const due = nextWeek(mondayOf(todayIso()));
+    await addDevelopmentWork({
+      staffId: developmentPerson.id,
+      weekStart: due,
+      hours: "1",
+      trainingNeeded: "",
+      comments: "First Activity",
+      weeks: 1,
+    });
+    await addDevelopmentWork({
+      staffId: developmentPerson.id,
+      weekStart: due,
+      hours: "2",
+      trainingNeeded: "",
+      comments: "Second Activity",
+      weeks: 1,
+    });
+    const shown = await getDevelopment({ week: due, store: "05207" });
+    const activities = shown.sections
+      .flatMap((section) => section.people)
+      .filter((person) => person.id === developmentPerson.id && person.entryId);
+    assert.equal(activities.length, 2);
+    assert.deepEqual(activities.map((row) => row.comments).sort(), ["First Activity", "Second Activity"]);
+    await addDevelopmentWork({
+      staffId: developmentPerson.id,
+      weekStart: due,
+      hours: "1",
+      trainingNeeded: "",
+      comments: "Repeat Activity",
+      weeks: 2,
+    });
+    assert.equal(await prisma.developmentEntry.count({ where: { staffId: developmentPerson.id, week: { weekStart: due } } }), 3);
+    assert.equal(
+      await prisma.developmentEntry.count({ where: { staffId: developmentPerson.id, week: { weekStart: nextWeek(due) } } }),
+      1,
+    );
     const missed = await importDevelopmentRows([
       { storeNumber: "05207", name: "Nobody Development", hours: "1", comments: "Nope", weekStart: "2026-11-23" },
     ]);

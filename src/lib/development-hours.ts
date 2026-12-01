@@ -7,6 +7,8 @@ export const DEVELOPMENT_ACTIVITY = {
 
 export type DevelopmentPerson = {
   id: string;
+  entryId: string | null;
+  rowKey: string;
   name: string;
   position: string;
   active: boolean;
