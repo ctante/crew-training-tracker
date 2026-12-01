@@ -471,7 +471,7 @@ export async function listStoreChoices() {
   return stores.map((store) => ({ id: store.id, number: store.number, name: store.name }));
 }
 
-export async function getTrainee(id: string, scope?: Access, showInactive = false): Promise<TraineeDetail | null> {
+export async function getTrainee(id: string, scope?: Access, _showInactive = false): Promise<TraineeDetail | null> {
   const who = scope ?? (await access());
   const today = todayIso();
   const storesWhere = storeIdWhere(who);
@@ -482,16 +482,13 @@ export async function getTrainee(id: string, scope?: Access, showInactive = fals
       orderBy: { number: "asc" },
     }),
     prisma.staff.findMany({
-      where: { active: true, qualified: true, ...visibleLinkedWhere(showInactive), ...(storesWhere ? { store: storesWhere } : {}) },
+      where: { active: true, qualified: true, ...visibleLinkedWhere(), ...(storesWhere ? { store: storesWhere } : {}) },
       include: { employee: { select: { position: true } } },
     }),
   ]);
   if (!trainee) return null;
   if (!seesStoreId(who, trainee.storeId)) return null;
-  if (!showInactive && trainee.employeeId) {
-    const employer = await prisma.employee.findUnique({ where: { id: trainee.employeeId } });
-    if (employer && !employer.active) return null;
-  }
+  if (trainee.employeeId && trainee.employee?.active !== true) return null;
   const record = trainee as TraineeRecord;
   const options: TrainerOption[] = trainers
     .filter((person) => person.storeId === record.storeId)
@@ -2554,7 +2551,7 @@ export async function applyRosterSync(entries: RosterEntry[]) {
 export async function getRosterPage() {
   assertPermission(await access(), "roster_import");
   const [stores, sync] = await Promise.all([
-    prisma.store.findMany({ orderBy: { number: "asc" }, include: { staff: { include: { employee: { select: { position: true } } } } } }),
+    prisma.store.findMany({ orderBy: { number: "asc" }, include: { staff: { include: { employee: { select: { position: true, active: true } } } } } }),
     prisma.rosterSync.findFirst({ orderBy: { createdAt: "desc" } }),
   ]);
   return {
@@ -2563,7 +2560,7 @@ export async function getRosterPage() {
       number: store.number,
       name: store.name,
       trainers: store.staff
-        .filter((person) => person.active && person.qualified)
+        .filter((person) => person.active && person.qualified && onActiveRoster(person))
         .map((person) => ({
           id: person.id,
           name: person.name,
@@ -2574,7 +2571,7 @@ export async function getRosterPage() {
         }))
         .sort(compareTrainers),
       removed: store.staff
-        .filter((person) => !person.active)
+        .filter((person) => !person.active && onActiveRoster(person))
         .map((person) => ({
           id: person.id,
           name: person.name,

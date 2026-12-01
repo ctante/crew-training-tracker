@@ -208,8 +208,7 @@ export function rosterCsvBody(text: string, contentType: string) {
   );
 }
 
-export function visibleLinkedWhere(showInactive: boolean) {
-  if (showInactive) return {};
+export function visibleLinkedWhere(_showInactive?: boolean) {
   return { OR: [{ employeeId: null }, { employee: { is: { active: true } } }] };
 }
 
