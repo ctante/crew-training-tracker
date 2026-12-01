@@ -3,7 +3,7 @@ import { compareTrainers, trainerPositionRank } from "../src/lib/constants";
 import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getRosterPage, getSchedule, getScheduledSessions, getSignOffRoster, getTrainee, markModuleLinkOk, matchLogin, updateProgress, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
-import { getReports } from "../src/lib/reports";
+import { getReports, reportCsv, reportPdf } from "../src/lib/reports";
 import { chooseDisplayName, employeeOnRosterList, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
@@ -173,6 +173,7 @@ async function main() {
   assert.deepEqual(trainingPaths("SERVICE", "SERVICE"), ["SERVICE"]);
   assert.deepEqual(selectReportStores({ role: "store", ownStore: "05207", requested: ["07276"], entireOrg: true, known: ["05207", "07276"] }), ["05207"]);
   assert.deepEqual(selectReportStores({ role: "admin", requested: [], entireOrg: false, known: ["05207", "07276"] }), ["05207", "07276"]);
+  assert.deepEqual(selectReportStores({ role: "admin", requested: [], entireOrg: false, none: true, known: ["05207", "07276"] }), []);
   assert.deepEqual(selectReportStores({ role: "admin", requested: ["07276"], entireOrg: false, known: ["05207", "07276"] }), ["07276"]);
   assert.equal(daysBetween("2026-11-01", "2026-11-15"), 14);
   const both = summarize(
@@ -469,6 +470,59 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(report.completionTotal.trainees, report.completion[0].trainees);
     assert.equal(report.moduleRows.filter((row) => row.section === "ORIENTATION").length, 0);
     assert.ok(report.moduleRows.some((row) => row.section === "FOUNDATION" && row.eligible > 0));
+    const everyone = report.timeRows.filter((row) => row.kind === "trainee");
+    assert.ok(everyone.length > 1);
+    const sample = everyone[0].traineeName;
+    const named = await getReports({ storeNumbers: ["05207"], entireOrg: false, range: "all", query: sample });
+    const namedPeople = named.timeRows.filter((row) => row.kind === "trainee");
+    assert.ok(namedPeople.length > 0);
+    assert.ok(namedPeople.length < everyone.length);
+    assert.ok(namedPeople.every((row) => row.traineeName.toLowerCase().includes(sample.toLowerCase())));
+    assert.ok(named.completion.every((row) => row.storeNumber === "05207"));
+    const namedCsv = reportCsv("time", named).csv;
+    const namedPdf = Buffer.from(reportPdf("time", named).bytes).toString("latin1");
+    assert.ok(namedCsv.includes(sample));
+    assert.ok(namedPdf.includes(sample));
+    assert.ok(namedPdf.includes(`Person: ${sample}`));
+    const person = report.peopleChoices.find((item) => item.name === sample);
+    assert.ok(person);
+    const byId = await getReports({ storeNumbers: ["05207"], entireOrg: false, range: "all", personIds: [person.id] });
+    assert.deepEqual(
+      byId.timeRows.filter((row) => row.kind === "trainee").map((row) => row.traineeName),
+      [sample],
+    );
+    assert.ok(byId.scheduleRows.length > 0);
+    assert.ok(byId.scheduleRows.every((row) => row.traineeName === sample));
+    const scheduleCsv = reportCsv("schedule", byId).csv;
+    assert.ok(scheduleCsv.includes(sample));
+    for (const row of everyone) {
+      if (row.traineeName !== sample) assert.equal(scheduleCsv.includes(row.traineeName), false);
+    }
+    for (const row of everyone) {
+      if (!row.traineeName.toLowerCase().includes(sample.toLowerCase())) assert.equal(namedCsv.includes(row.traineeName), false);
+    }
+    const modulePick = report.moduleChoices.find((row) => row.section === "FOUNDATION");
+    assert.ok(modulePick);
+    const onlyModule = await getReports({
+      storeNumbers: ["05207"],
+      entireOrg: false,
+      range: "all",
+      moduleSortOrders: [modulePick.sortOrder],
+    });
+    assert.ok(onlyModule.moduleRows.length >= 1);
+    assert.ok(onlyModule.moduleRows.every((row) => row.sortOrder === modulePick.sortOrder));
+    const ancient = await getReports({
+      storeNumbers: ["05207"],
+      entireOrg: false,
+      range: "custom",
+      from: "1990-01-01",
+      to: "1990-01-02",
+    });
+    assert.equal(ancient.timeRows.filter((row) => row.kind === "trainee").length, 0);
+    const cleared = await getReports({ storeNumbers: [], entireOrg: false, none: true, range: "all" });
+    assert.deepEqual(cleared.selected, []);
+    assert.equal(cleared.completion.length, 0);
+    assert.equal(cleared.timeRows.filter((row) => row.kind === "trainee").length, 0);
     const storeOnly = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });
     const createdId = await createTrainee({
       name: "Second Path Check",

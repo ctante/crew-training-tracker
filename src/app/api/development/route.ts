@@ -9,6 +9,8 @@ export async function GET(request: Request) {
     week: url.searchParams.get("week") ?? undefined,
     store: url.searchParams.get("store") ?? undefined,
     position: url.searchParams.get("position") ?? undefined,
+    query: url.searchParams.get("q") ?? undefined,
+    includeEmpty: url.searchParams.get("people") === "all",
   });
   const format = downloadFormat(url.searchParams.get("format"));
   if (format === "pdf") {

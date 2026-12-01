@@ -217,7 +217,16 @@ async function scopedStores(who: Access, requested?: string) {
   return [store];
 }
 
-export async function getDevelopment(filters: { week?: string; store?: string; position?: string; showInactive?: boolean }) {
+export async function getDevelopment(filters: {
+  week?: string;
+  store?: string;
+  storeNumbers?: string[];
+  none?: boolean;
+  position?: string;
+  showInactive?: boolean;
+  query?: string;
+  staffIds?: string[] | null;
+}) {
   const who = await access();
   if (!allows(who, "view_development")) redirect("/");
   const choices = await scopedStores(who);
@@ -239,8 +248,16 @@ export async function getDevelopment(filters: { week?: string; store?: string; p
     });
     weekStart = preferredWeek(current, worked.map((week) => week.weekStart));
   }
-  const stores = await scopedStores(who, filters.store);
+  const requestedNumbers = filters.storeNumbers?.filter(Boolean) ?? [];
+  const stores = filters.none
+    ? []
+    : requestedNumbers.length
+      ? choices.filter((store) => requestedNumbers.includes(store.number))
+      : await scopedStores(who, filters.store);
   const position = filters.position && filters.position !== "all" ? filters.position : "";
+  const personText = (filters.query ?? "").trim();
+  const needle = personText.toLowerCase();
+  const staffIds = filters.staffIds ? new Set(filters.staffIds) : null;
   const staff = await prisma.staff.findMany({
     where: {
       storeId: { in: stores.map((store) => store.id) },
@@ -261,7 +278,9 @@ export async function getDevelopment(filters: { week?: string; store?: string; p
         if (!position) return true;
         const shown = linkedPosition(person);
         return shown === position || canonicalTrainerPosition(shown) === position;
-      });
+      })
+      .filter((person) => !needle || person.name.toLowerCase().includes(needle))
+      .filter((person) => !staffIds || staffIds.has(person.id));
     const known = new Set(atStore.map((person) => person.id));
     const withWork = new Set<string>();
     const people = [
@@ -321,6 +340,23 @@ export async function getDevelopment(filters: { week?: string; store?: string; p
     current: mondayOf(todayIso()),
     store: filters.store && filters.store !== "all" ? filters.store : "",
     position,
+    query: personText,
+    personLabel: !staffIds
+      ? personText || "All People"
+      : staffIds.size === 0
+        ? "No People"
+        : staff
+            .filter((person) => staffIds.has(person.id))
+            .map((person) => person.name)
+            .join(", ") || "No People",
+    peopleChoices: staff
+      .map((person) => ({
+        id: person.id,
+        name: person.name,
+        storeNumber: stores.find((store) => store.id === person.storeId)?.number ?? "",
+      }))
+      .sort((a, b) => a.storeNumber.localeCompare(b.storeNumber) || a.name.localeCompare(b.name)),
+    selectedStores: stores.map((store) => store.number),
     canEdit: allows(who, "edit_development"),
     canManageRoster: allows(who, "edit_development") && allows(who, "roster_import"),
     tasks: sortTaskLabels((await prisma.developmentTask.findMany()).map((task) => task.label)),
@@ -491,24 +527,50 @@ export async function removeDevelopmentTask(id: string) {
   await prisma.developmentTask.delete({ where: { id } });
 }
 
-export async function developmentCsv(filters: { week?: string; store?: string; position?: string }) {
+export async function developmentCsv(filters: {
+  week?: string;
+  store?: string;
+  storeNumbers?: string[];
+  none?: boolean;
+  position?: string;
+  query?: string;
+  staffIds?: string[] | null;
+  includeEmpty?: boolean;
+}) {
   const data = await getDevelopment(filters);
   const rows = [["Employee", "Restaurant", "Position", "Due Week", "Training Hours Needed", "Development Activity", "Comments"]];
   for (const store of data.sections) {
     for (const person of store.people) {
-      if (!person.hours && !person.trainingNeeded && !person.comments) continue;
+      const hasWork = Boolean(person.hours || person.trainingNeeded || person.comments);
+      if (!filters.includeEmpty && !hasWork) continue;
+      if (filters.includeEmpty && !hasWork && !person.active) continue;
       rows.push([person.name, store.number, person.position, data.label, person.hours, person.trainingNeeded, person.comments]);
     }
     if (store.notes) rows.push(["(Store note)", store.number, "", "", "", store.notes]);
   }
-  const span = data.store || "all-stores";
-  const restaurants = data.store || (data.stores.length > 1 ? data.stores.join(", ") : data.stores[0] || "None");
+  const span = data.selectedStores.length === 1 ? data.selectedStores[0] : data.selectedStores.length ? "selected-stores" : "no-stores";
+  const restaurants = filters.none
+    ? "None"
+    : data.store
+      ? data.store
+      : requestedStoreList(filters.storeNumbers)
+        ? data.selectedStores.join(", ") || "None"
+        : "All Restaurants";
   return {
     filename: `development-${span}-${data.weekStart}.csv`,
     csv: toCsv(rows),
     restaurants,
-    filters: [`Due Week: ${data.label}`, `Position: ${data.position || "All Positions"}`],
+    filters: [
+      `Due Week: ${data.label}`,
+      `Person: ${data.personLabel}`,
+      `Position: ${data.position || "All Positions"}`,
+      filters.includeEmpty ? "Rows: Everyone" : "Rows: With Work",
+    ],
   };
+}
+
+function requestedStoreList(stores: string[] | undefined) {
+  return Boolean(stores && stores.length > 0);
 }
 
 export function developmentPdf(file: { csv: string; filename: string; restaurants: string; filters: string[] }) {

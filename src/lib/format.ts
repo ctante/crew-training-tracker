@@ -248,8 +248,10 @@ export function selectReportStores(input: {
   requested: string[];
   entireOrg: boolean;
   known: string[];
+  none?: boolean;
 }): string[] {
   if (input.role === "store") return input.ownStore ? [input.ownStore] : [];
+  if (input.none) return [];
   if (input.entireOrg || input.requested.length === 0) return [...input.known];
   const known = new Set(input.known);
   const picked = input.requested.filter((number) => known.has(number));

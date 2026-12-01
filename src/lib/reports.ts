@@ -4,11 +4,11 @@ import { parseCsv, toCsv } from "./csv";
 import { renderReportPdf } from "./pdf-report";
 import { SECTION_TITLES, type SectionId } from "./constants";
 import { prisma } from "./db";
-import { onActiveRoster, visibleLinkedWhere } from "./employees";
+import { mapJobTitle, onActiveRoster, visibleLinkedWhere } from "./employees";
 import { daysBetween, selectReportStores, sessionWindow, todayIso } from "./format";
-import { activeTrainingPaths, summarize, type TrainingPath } from "./progress";
+import { activeTrainingPaths, onTrainingPaths, summarize, type TrainingPath } from "./progress";
 
-export const REPORTS = ["completion", "overdue", "trainers", "time", "path", "modules"] as const;
+export const REPORTS = ["completion", "overdue", "trainers", "time", "path", "modules", "schedule", "development"] as const;
 export type ReportKind = (typeof REPORTS)[number];
 
 export type CompletionRow = {
@@ -76,8 +76,8 @@ type TraineeBundle = {
   foundationDone: string;
   foundationPercent: number;
   pathDone: string;
-  overdue: { trainerName: string; date: string }[];
-  completedInRange: { trainerName: string; date: string }[];
+  overdue: { trainerName: string; date: string; sortOrder: number }[];
+  completedInRange: { trainerName: string; date: string; sortOrder: number }[];
 };
 
 function asSection(value: string): SectionId {
@@ -90,6 +90,20 @@ function sectionOnPath(section: SectionId, paths: TrainingPath[]): boolean {
   return paths.includes(section as TrainingPath);
 }
 
+function traineeHasModule(
+  trainee: { language: string; modules: { module: { archived: boolean; language: string; sortOrder: number; section: string } }[] },
+  paths: TrainingPath[],
+  orders: Set<number>,
+) {
+  return trainee.modules.some(
+    (row) =>
+      !row.module.archived &&
+      row.module.language === trainee.language &&
+      orders.has(row.module.sortOrder) &&
+      sectionOnPath(asSection(row.module.section), paths),
+  );
+}
+
 function average(values: number[]): number | null {
   if (!values.length) return null;
   return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
@@ -98,10 +112,16 @@ function average(values: number[]): number | null {
 export async function getReports(filters: {
   storeNumbers: string[];
   entireOrg: boolean;
+  none?: boolean;
   range?: string;
   from?: string;
   to?: string;
   showInactive?: boolean;
+  query?: string;
+  path?: string;
+  position?: string;
+  moduleSortOrders?: number[] | null;
+  personIds?: string[] | null;
 }) {
   const who = await access();
   if (!allows(who, "reports")) redirect("/");
@@ -118,12 +138,30 @@ export async function getReports(filters: {
     ownStore: canSeeManyStores(who) ? undefined : visibleStoreNumbers(who)?.[0],
     requested: filters.storeNumbers,
     entireOrg: filters.entireOrg,
+    none: filters.none,
     known,
   });
-  const trainees = await prisma.trainee.findMany({
+  const personText = (filters.query ?? "").trim();
+  const personQuery = personText.toLowerCase();
+  const personIds = filters.personIds ? new Set(filters.personIds) : null;
+  const pathFilter = filters.path && filters.path !== "all" ? filters.path : "";
+  const positionFilter = filters.position && filters.position !== "all" ? filters.position : "";
+  const moduleOrders = filters.moduleSortOrders ? new Set(filters.moduleSortOrders) : null;
+  const rangeIsAll = !filters.range || filters.range === "all";
+  const fetched = await prisma.trainee.findMany({
     where: { store: { number: { in: selected } }, ...visibleLinkedWhere(Boolean(filters.showInactive)) },
     include: { store: true, employee: { select: { active: true } }, modules: { include: { module: true } } },
     orderBy: [{ store: { number: "asc" } }, { name: "asc" }],
+  });
+  const trainees = fetched.filter((trainee) => {
+    if (personIds && !personIds.has(trainee.id)) return false;
+    if (personQuery && !trainee.name.toLowerCase().includes(personQuery)) return false;
+    if (positionFilter && mapJobTitle(trainee.position) !== positionFilter) return false;
+    const paths = activeTrainingPaths(trainee.path, trainee.secondPath);
+    if (pathFilter === "none" && paths.length > 0) return false;
+    if ((pathFilter === "SERVICE" || pathFilter === "PRODUCTION") && !paths.includes(pathFilter)) return false;
+    if (moduleOrders && !traineeHasModule(trainee, paths, moduleOrders)) return false;
+    return true;
   });
   const bundles: TraineeBundle[] = trainees.map((trainee) => {
     const paths = activeTrainingPaths(trainee.path, trainee.secondPath);
@@ -180,7 +218,7 @@ export async function getReports(filters: {
             row.scheduledDate &&
             row.scheduledDate < today,
         )
-        .map((row) => ({ trainerName: row.trainerLabel || "No trainer", date: row.scheduledDate! })),
+        .map((row) => ({ trainerName: row.trainerLabel || "No trainer", date: row.scheduledDate!, sortOrder: row.module.sortOrder })),
       completedInRange: visible
         .filter(
           (row) =>
@@ -190,13 +228,18 @@ export async function getReports(filters: {
             row.completedDate >= window.start &&
             row.completedDate <= window.end,
         )
-        .map((row) => ({ trainerName: row.trainerLabel || "No trainer", date: row.completedDate! })),
+        .map((row) => ({ trainerName: row.trainerLabel || "No trainer", date: row.completedDate!, sortOrder: row.module.sortOrder })),
     };
   });
 
-  const completion: CompletionRow[] = selected.map((storeNumber) => {
+  const narrowing = Boolean(personIds || personQuery || pathFilter || positionFilter || moduleOrders);
+  const completionStores = narrowing ? selected.filter((storeNumber) => bundles.some((row) => row.storeNumber === storeNumber)) : selected;
+  const completion: CompletionRow[] = completionStores.map((storeNumber) => {
     const people = bundles.filter((row) => row.storeNumber === storeNumber);
-    const overdueSessions = people.reduce((sum, row) => sum + row.overdue.length, 0);
+    const overdueSessions = people.reduce(
+      (sum, row) => sum + row.overdue.filter((session) => !moduleOrders || moduleOrders.has(session.sortOrder)).length,
+      0,
+    );
     const completed = people.filter((row) => row.scheduleComplete && row.rosterActive).length;
     const inactiveCompleted = people.filter((row) => row.scheduleComplete && !row.rosterActive).length;
     return {
@@ -231,6 +274,8 @@ export async function getReports(filters: {
   const trainerCounts = new Map<string, CountRow>();
   for (const person of bundles) {
     for (const session of person.overdue) {
+      if (moduleOrders && !moduleOrders.has(session.sortOrder)) continue;
+      if (!rangeIsAll && (session.date < window.start || session.date > window.end)) continue;
       const key = `${person.storeNumber}|${session.trainerName}`;
       const current = trainerCounts.get(key) ?? {
         storeNumber: person.storeNumber,
@@ -248,6 +293,7 @@ export async function getReports(filters: {
   const activityCounts = new Map<string, CountRow>();
   for (const person of bundles) {
     for (const session of person.completedInRange) {
+      if (moduleOrders && !moduleOrders.has(session.sortOrder)) continue;
       const key = `${person.storeNumber}|${session.trainerName}`;
       const current = activityCounts.get(key) ?? {
         storeNumber: person.storeNumber,
@@ -263,8 +309,14 @@ export async function getReports(filters: {
   );
 
   const timeRows: TimeRow[] = [];
-  for (const storeNumber of selected) {
-    const people = bundles.filter((row) => row.storeNumber === storeNumber);
+  for (const storeNumber of completionStores) {
+    const people = bundles.filter((row) => row.storeNumber === storeNumber).filter((person) => {
+      if (rangeIsAll) return true;
+      const foundationInRange = Boolean(person.foundationDone) && person.foundationDone >= window.start && person.foundationDone <= window.end;
+      const pathInRange = Boolean(person.pathDone) && person.pathDone >= window.start && person.pathDone <= window.end;
+      return foundationInRange || pathInRange;
+    });
+    if (!rangeIsAll && people.length === 0) continue;
     for (const person of people) {
       timeRows.push({
         storeNumber,
@@ -316,11 +368,20 @@ export async function getReports(filters: {
     orderBy: [{ sortOrder: "asc" }, { language: "asc" }],
   });
   const moduleStats = new Map<string, ModuleReportRow>();
+  const moduleChoices: { section: SectionId; sectionTitle: string; sortOrder: number; name: string }[] = [];
+  const seenModules = new Set<string>();
   for (const item of catalog) {
     const section = asSection(item.section);
     const key = `${section}:${item.sortOrder}`;
-    const current = moduleStats.get(key);
-    if (current && item.language !== "en") continue;
+    if (seenModules.has(key)) continue;
+    seenModules.add(key);
+    moduleChoices.push({
+      section,
+      sectionTitle: SECTION_TITLES.en[section],
+      sortOrder: item.sortOrder,
+      name: item.name,
+    });
+    if (moduleOrders && !moduleOrders.has(item.sortOrder)) continue;
     moduleStats.set(key, {
       section,
       sectionTitle: SECTION_TITLES.en[section],
@@ -342,6 +403,7 @@ export async function getReports(filters: {
       if (row.module.archived || row.module.language !== trainee.language) continue;
       const section = asSection(row.module.section);
       if (!sectionOnPath(section, paths)) continue;
+      if (moduleOrders && !moduleOrders.has(row.module.sortOrder)) continue;
       const stat = moduleStats.get(`${section}:${row.module.sortOrder}`);
       if (!stat) continue;
       const label = `${trainee.store.number} · ${trainee.name}`;
@@ -365,7 +427,32 @@ export async function getReports(filters: {
       completedNames: row.completedNames.sort(),
       openNames: row.openNames.sort(),
     }))
+    .filter((row) => !narrowing || moduleOrders || row.eligible > 0)
     .sort((a, b) => sectionOrder.indexOf(a.section) - sectionOrder.indexOf(b.section) || a.sortOrder - b.sortOrder);
+
+  const scheduleRows = trainees.flatMap((trainee) => {
+    const paths = activeTrainingPaths(trainee.path, trainee.secondPath);
+    return trainee.modules
+      .filter(
+        (row) =>
+          row.module.language === trainee.language &&
+          onTrainingPaths(asSection(row.module.section), paths, row.module.archived),
+      )
+      .filter((row) => !moduleOrders || moduleOrders.has(row.module.sortOrder))
+      .sort((a, b) => a.module.sortOrder - b.module.sortOrder)
+      .map((row) => ({
+        storeNumber: trainee.store.number,
+        traineeName: trainee.name,
+        sectionTitle: SECTION_TITLES[trainee.language === "es" ? "es" : "en"][asSection(row.module.section)],
+        name: row.module.name,
+        timeLabel: row.module.timeLabel,
+        videos: row.module.videoCount === null ? "" : String(row.module.videoCount),
+        credit: row.module.credit ?? "",
+        date: row.scheduledDate ?? "",
+        trainer: row.trainerLabel,
+        completed: row.completed ? "Yes" : "No",
+      }));
+  });
 
   const needingPath: PathNeedRow[] = bundles
     .filter((row) => row.paths.length === 0)
@@ -386,6 +473,35 @@ export async function getReports(filters: {
     range: window.range,
     start: window.start,
     end: window.end,
+    query: personText,
+    personIds: personIds ? [...personIds] : null,
+    personLabel: !personIds
+      ? personText || "All People"
+      : personIds.size === 0
+        ? "No People"
+        : fetched
+            .filter((trainee) => personIds.has(trainee.id))
+            .map((trainee) => trainee.name)
+            .join(", ") || "No People",
+    peopleChoices: fetched.map((trainee) => ({
+      id: trainee.id,
+      name: trainee.name,
+      storeNumber: trainee.store.number,
+    })),
+    path: pathFilter,
+    position: positionFilter,
+    moduleSortOrders: moduleOrders ? [...moduleOrders] : null,
+    moduleLabel: !moduleOrders
+      ? "All Modules"
+      : moduleOrders.size === 0
+        ? "No Modules"
+        : moduleChoices
+            .filter((row) => moduleOrders.has(row.sortOrder))
+            .map((row) => row.name)
+            .join(", ") || "Selected Modules",
+    pathLabel: pathFilter === "none" ? "Needs a Path" : pathFilter === "SERVICE" ? "Service" : pathFilter === "PRODUCTION" ? "Production" : "All Paths",
+    positionChoices: [...new Set(fetched.map((trainee) => mapJobTitle(trainee.position)).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    moduleChoices,
     completion,
     completionTotal,
     overdueByStore,
@@ -396,6 +512,7 @@ export async function getReports(filters: {
     timeRows,
     needingPath,
     moduleRows,
+    scheduleRows,
   };
 }
 
@@ -479,6 +596,24 @@ export function reportCsv(kind: ReportKind, data: ReportData): { filename: strin
     ];
     return { filename: "completion-by-module.csv", csv: toCsv(rows) };
   }
+  if (kind === "schedule") {
+    const rows = [
+      ["Restaurant", "Person", "Section", "Module", "Time", "Videos", "Credit", "Date", "Trainer", "Completed"],
+      ...data.scheduleRows.map((row) => [
+        row.storeNumber,
+        row.traineeName,
+        row.sectionTitle,
+        row.name,
+        row.timeLabel,
+        row.videos,
+        row.credit,
+        row.date,
+        row.trainer,
+        row.completed,
+      ]),
+    ];
+    return { filename: "individual-training-schedule.csv", csv: toCsv(rows) };
+  }
   const rows = [
     ["Store", "Trainee", "Start date", "Foundation percent"],
     ...data.needingPath.map((row) => [row.storeNumber, row.traineeName, row.startDate, String(row.foundationPercent)]),
@@ -494,17 +629,38 @@ const REPORT_TITLES: Record<ReportKind, string> = {
   time: "Time to Complete",
   modules: "By Module",
   path: "Needs a Path",
+  schedule: "Individual Training Schedule",
+  development: "Development",
 };
+
+export function reportHeading(kind: ReportKind, data: ReportData) {
+  const usesDates = kind === "overdue" || kind === "trainers" || kind === "time";
+  const dateLine = !usesDates
+    ? "Dates: Current Snapshot"
+    : data.range === "all"
+      ? "Dates: All Dates"
+      : `Dates: ${data.start} to ${data.end}`;
+  const filters = [`Person: ${data.personLabel}`, `Position: ${data.position || "All Positions"}`];
+  if (kind !== "path") filters.splice(1, 0, `Path: ${data.pathLabel}`);
+  if (kind !== "development") filters.push(`Modules: ${data.moduleLabel}`);
+  filters.push(dateLine);
+  return {
+    title: REPORT_TITLES[kind],
+    restaurants: data.locked || !data.entireOrg ? data.selected.join(", ") || "None" : "All Restaurants",
+    filters,
+  };
+}
 
 export function reportPdf(kind: ReportKind, data: ReportData) {
   const table = reportCsv(kind, data);
   const parsed = parseCsv(table.csv);
   const headers = parsed[0] ?? [];
   const rows = parsed.slice(1);
+  const heading = reportHeading(kind, data);
   const bytes = renderReportPdf({
-    title: REPORT_TITLES[kind],
-    restaurants: data.entireOrg ? "All Restaurants" : data.selected.join(", ") || "None",
-    filters: [data.range === "all" ? "Dates: Current Snapshot" : `Dates: ${data.start} to ${data.end}`],
+    title: heading.title,
+    restaurants: heading.restaurants,
+    filters: heading.filters,
     headers,
     rows,
   });
