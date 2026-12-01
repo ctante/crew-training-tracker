@@ -28,8 +28,7 @@ export default async function TraineePage({
   const { id } = await params;
   const query = await searchParams;
   const who = await access();
-  const showInactive = who.role === "admin" && one(query.inactive) === "1";
-  const [trainee, positions] = await Promise.all([getTrainee(id, who, showInactive), positionChoices()]);
+  const [trainee, positions] = await Promise.all([getTrainee(id, who), positionChoices()]);
   if (!trainee) notFound();
   const canEdit = allows(who, "trainees_edit");
   const canDeactivate = allows(who, "trainees_deactivate");

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { compareTrainers, trainerPositionRank } from "../src/lib/constants";
-import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getScheduledSessions, getTrainee, markModuleLinkOk, matchLogin, updateProgress, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
+import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getRosterPage, getSchedule, getScheduledSessions, getSignOffRoster, getTrainee, markModuleLinkOk, matchLogin, updateProgress, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
 import { getReports } from "../src/lib/reports";
-import { chooseDisplayName, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
+import { chooseDisplayName, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
-import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
+import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, overridesFor, roleDefaults } from "../src/lib/permissions";
 import { saveAppUser } from "../src/lib/users";
 import { loadModuleSeeds } from "../src/lib/module-csv";
@@ -1073,16 +1073,80 @@ Zed Unqualified,05207,Shift Manager,No
     await prisma.trainee.update({ where: { id: inactiveTrainee }, data: { employeeId: inactiveEmployee.id, status: "COMPLETED" } });
     await prisma.traineeModule.updateMany({
       where: { traineeId: inactiveTrainee },
-      data: { completed: true, completedDate: "2026-11-02" },
+      data: { completed: true, completedDate: "2026-11-02", scheduledDate: "2026-11-02" },
     });
-    const completedBoard = await getDashboard({ status: "COMPLETED", showInactive: true });
-    assert.equal(completedBoard.rows.some((row) => row.name === "Inactive Completer"), false);
-    const everyone = await getDashboard({ status: "all", showInactive: true });
-    const hidden = everyone.rows.find((row) => row.name === "Inactive Completer");
-    assert.ok(hidden);
-    assert.equal(hidden.scheduleComplete, true);
-    assert.equal(hidden.rosterActive, false);
+    const saved = await prisma.trainee.findUniqueOrThrow({
+      where: { id: inactiveTrainee },
+      include: { modules: true, enrollments: true },
+    });
+    const progressKey = (row: { moduleId: string; completed: boolean; completedDate: string | null }) =>
+      `${row.moduleId}:${row.completed}:${row.completedDate ?? ""}`;
+    const beforeProgress = saved.modules.map(progressKey).sort();
+    await prisma.staff.create({
+      data: {
+        storeId: signOffStore.id,
+        name: "Inactive Completer",
+        position: "Crew",
+        employeeId: inactiveEmployee.id,
+        active: true,
+        qualified: true,
+        isTrainer: true,
+      },
+    });
+    const listed = async (name: string) => {
+      const [everyone, active, completed, searched, detail, signOff, schedule, development, roster, reports] = await Promise.all([
+        getDashboard({ status: "all", showInactive: true }),
+        getDashboard({ status: "ACTIVE", showInactive: true, query: name }),
+        getDashboard({ status: "COMPLETED", showInactive: true }),
+        getDashboard({ status: "all", query: name, showInactive: true }),
+        getTrainee(inactiveTrainee),
+        getSignOffRoster("all"),
+        getSchedule({ query: name, showInactive: true }),
+        getDevelopment({ showInactive: true }),
+        getRosterPage(),
+        getReports({ storeNumbers: [], entireOrg: true, showInactive: true }),
+      ]);
+      return (
+        everyone.rows.some((row) => row.name === name) ||
+        active.rows.some((row) => row.name === name) ||
+        completed.rows.some((row) => row.name === name) ||
+        searched.rows.some((row) => row.name === name) ||
+        detail !== null ||
+        signOff.people.some((person) => person.name === name) ||
+        schedule.sessions.some((row) => row.traineeName === name) ||
+        schedule.done.some((row) => row.traineeName === name) ||
+        schedule.trainers.some((person) => person.name === name) ||
+        development.sections.some((store) => store.people.some((person) => person.name === name)) ||
+        development.roster.some((person) => person.name === name) ||
+        roster.stores.some((store) => [...store.trainers, ...store.removed].some((person) => person.name === name)) ||
+        reports.moduleRows.some((row) => [...row.completedNames, ...row.openNames].some((label) => label.includes(name)))
+      );
+    };
+    assert.equal(await listed("Inactive Completer"), false);
+    await setEmployeeActive(inactiveEmployee.id, true);
+    const returned = await getTrainee(inactiveTrainee);
+    assert.ok(returned);
+    assert.equal(returned.id, inactiveTrainee);
+    assert.equal(returned.path, saved.path);
+    assert.equal(returned.secondPath, saved.secondPath);
+    assert.equal(returned.status, "COMPLETED");
+    const after = await prisma.trainee.findUniqueOrThrow({
+      where: { id: inactiveTrainee },
+      include: { modules: true, enrollments: true },
+    });
+    assert.deepEqual(after.modules.map(progressKey).sort(), beforeProgress);
+    assert.deepEqual(
+      after.enrollments.map((row) => `${row.path}:${row.completedOn ?? ""}`).sort(),
+      saved.enrollments.map((row) => `${row.path}:${row.completedOn ?? ""}`).sort(),
+    );
+    const restoredBoard = await getDashboard({ status: "all", showInactive: true });
+    assert.equal(restoredBoard.rows.some((row) => row.id === inactiveTrainee), true);
+    const restoredReports = await getReports({ storeNumbers: [], entireOrg: true, showInactive: true });
+    assert.ok(restoredReports.moduleRows.some((row) => row.completedNames.some((label) => label.includes("Inactive Completer"))));
+    const restoredDevelopment = await getDevelopment({ showInactive: true });
+    assert.ok(restoredDevelopment.roster.some((person) => person.name === "Inactive Completer"));
   } finally {
+    await prisma.staff.deleteMany({ where: { name: "Inactive Completer" } });
     await prisma.trainee.deleteMany({
       where: { name: { in: ["Bulk Sign Off Person", "Service Only Sign Off", "Inactive Completer"] } },
     });

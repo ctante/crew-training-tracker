@@ -53,7 +53,7 @@ export default async function EmployeesPage({
       <PageHeader
         kicker="Admin"
         title="Employee Roster"
-        description="Active employees can be suggested when a name is typed. Inactive employees stay in the database and drop out of the board, trainees, schedule, reports, and development when they are linked."
+        description="Inactive employees stay saved, including training under their name. They stay off the board, trainees, schedule, reports, development, and sign-off. Show Inactive here is only so an admin can mark someone active again. A roster sync does the same when they are rehired."
       />
       <Flash
         error={one(params.error)}
