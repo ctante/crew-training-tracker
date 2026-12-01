@@ -4,7 +4,7 @@ import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrain
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
 import { getReports } from "../src/lib/reports";
-import { chooseDisplayName, linkEmployees, mapJobTitle, namesMatch, parseRosterCsv, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
+import { chooseDisplayName, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
 import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
@@ -17,6 +17,9 @@ import { csvDevelopmentReportSource } from "../src/lib/roster/source";
 
 async function main() {
   assert.equal(mapJobTitle("PRIMARY MAIN. PERSON"), "Crew Person");
+  assert.equal(onActiveRoster({ employeeId: null, employee: null }), true);
+  assert.equal(onActiveRoster({ employeeId: "e", employee: { active: true } }), true);
+  assert.equal(onActiveRoster({ employeeId: "e", employee: { active: false } }), false);
   assert.equal(mapJobTitle("BACKUP MAINTENANCE PERSON"), "Crew Person");
   assert.equal(mapJobTitle("CERT. SWING MGR."), "Cert. Swing Mgr.");
   assert.equal(mapJobTitle("CREW PERSON"), "Crew Person");
@@ -970,6 +973,7 @@ Zed Unqualified,05207,Shift Manager,No
       active: true,
     },
   });
+  let inactiveEmployeeId: string | undefined;
   try {
     const firstSignOff = await bulkSignOff({
       people: [{ traineeId: null, employeeId: signOffEmployee.id }],
@@ -1055,9 +1059,36 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(pickedRows.length, 2);
     assert.ok(pickedRows.every((row) => row.completed));
     assert.equal((await prisma.trainee.findUniqueOrThrow({ where: { id: serviceOnly } })).secondPath, "PRODUCTION");
+    const inactiveEmployee = await prisma.employee.create({
+      data: { storeId: signOffStore.id, name: "Inactive Completer", position: "Crew", source: "manual", active: false },
+    });
+    inactiveEmployeeId = inactiveEmployee.id;
+    const inactiveTrainee = await createTrainee({
+      name: "Inactive Completer",
+      storeId: signOffStore.id,
+      startDate: "2026-11-01",
+      language: "en",
+      path: "SERVICE",
+    });
+    await prisma.trainee.update({ where: { id: inactiveTrainee }, data: { employeeId: inactiveEmployee.id, status: "COMPLETED" } });
+    await prisma.traineeModule.updateMany({
+      where: { traineeId: inactiveTrainee },
+      data: { completed: true, completedDate: "2026-11-02" },
+    });
+    const completedBoard = await getDashboard({ status: "COMPLETED", showInactive: true });
+    assert.equal(completedBoard.rows.some((row) => row.name === "Inactive Completer"), false);
+    const everyone = await getDashboard({ status: "all", showInactive: true });
+    const hidden = everyone.rows.find((row) => row.name === "Inactive Completer");
+    assert.ok(hidden);
+    assert.equal(hidden.scheduleComplete, true);
+    assert.equal(hidden.rosterActive, false);
   } finally {
-    await prisma.trainee.deleteMany({ where: { name: { in: ["Bulk Sign Off Person", "Service Only Sign Off"] } } });
-    await prisma.employee.delete({ where: { id: signOffEmployee.id } });
+    await prisma.trainee.deleteMany({
+      where: { name: { in: ["Bulk Sign Off Person", "Service Only Sign Off", "Inactive Completer"] } },
+    });
+    await prisma.employee.deleteMany({
+      where: { id: { in: [signOffEmployee.id, inactiveEmployeeId].filter((id): id is string => Boolean(id)) } },
+    });
   }
 
   const positionStore = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });

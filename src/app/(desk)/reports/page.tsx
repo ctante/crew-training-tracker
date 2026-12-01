@@ -111,7 +111,7 @@ export default async function ReportsPage({
 }
 
 function description(report: ReportKind) {
-  if (report === "completion") return "Trainees, average percent complete, how many finished, how many are still in progress, and overdue sessions.";
+  if (report === "completion") return "Trainees, average percent complete, how many finished and are still active on the roster, how many are still in progress, and overdue sessions.";
   if (report === "overdue") return "Sessions dated before today that are not done, by restaurant and by trainer.";
   if (report === "trainers") return "Sessions marked done in the selected dates, counted for each trainer.";
   if (report === "time") return "Days from the start date to Foundation done, and to the first path done.";

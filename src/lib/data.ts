@@ -15,7 +15,7 @@ import {
 import { SECTIONS, blockStart, canonicalTrainerPosition, compareTrainers, moduleKind, type SectionId } from "./constants";
 import { parseCsv, toCsv } from "./csv";
 import { prisma } from "./db";
-import { linkEmployees, linkedPosition, mapJobTitle, rosterPositionForName, visibleLinkedWhere } from "./employees";
+import { linkEmployees, linkedPosition, mapJobTitle, onActiveRoster, rosterPositionForName, visibleLinkedWhere } from "./employees";
 import { hashPassword, verifyPassword } from "./passwords";
 import { matchSharedStorePassword, upsertSharedStoreUser } from "./users";
 import { safeEqual } from "./session";
@@ -83,7 +83,7 @@ type TraineeRecord = {
   status: string;
   isSample: boolean;
   store: { id: string; number: string; name: string };
-  employee?: { position: string } | null;
+  employee?: { position: string; active: boolean } | null;
   enrollments: { path: string; startedOn: string; completedOn: string | null }[];
   modules: {
     id: string;
@@ -116,7 +116,7 @@ type TraineeRecord = {
 
 const traineeInclude = {
   store: true,
-  employee: { select: { position: true } },
+  employee: { select: { position: true, active: true } },
   enrollments: true,
   modules: { include: { module: true, trainer: { include: { employee: { select: { position: true } } } } } },
 } as const;
@@ -198,6 +198,7 @@ function toSummary(trainee: TraineeRecord, today: string): TraineeSummary {
     firstPathCompletedOn: trainee.firstPathCompletedOn,
     pathLabel: pathLabel(paths),
     scheduleComplete: paths.length > 0 && progress.total > 0 && progress.completed === progress.total,
+    rosterActive: onActiveRoster(trainee),
     firstPathComplete: Boolean(first) && firstProgress.total > 0 && firstProgress.completed === firstProgress.total,
     startDate: trainee.startDate,
     status: trainee.status,
@@ -399,7 +400,12 @@ export async function getDashboard(filters: {
   ]);
   const summaries = trainees.map((trainee) => toSummary(trainee as TraineeRecord, today));
   const status = filters.status || "ACTIVE";
-  const byStatus = status === "all" ? summaries : summaries.filter((row) => row.status === status);
+  const byStatus =
+    status === "all"
+      ? summaries
+      : status === "COMPLETED"
+        ? summaries.filter((row) => row.status === "COMPLETED" && row.rosterActive)
+        : summaries.filter((row) => row.status === status);
   const activeCounts = new Map<string, number>();
   for (const row of summaries) {
     if (row.status === "ACTIVE") {

@@ -213,6 +213,11 @@ export function visibleLinkedWhere(showInactive: boolean) {
   return { OR: [{ employeeId: null }, { employee: { is: { active: true } } }] };
 }
 
+export function onActiveRoster(person: { employeeId?: string | null; employee?: { active: boolean } | null }) {
+  if (!person.employeeId) return true;
+  return person.employee?.active === true;
+}
+
 export async function showInactiveEmployees(requested: boolean) {
   if (!requested) return false;
   const who = await access();
