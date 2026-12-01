@@ -3,7 +3,6 @@ import { Suspense } from "react";
 import { addSecondPathAction } from "@/app/actions";
 import { TraineeSearch } from "@/components/trainee-search";
 import { CollapsibleSections } from "@/components/collapsible-sections";
-import { InactiveToggle } from "@/components/inactive-toggle";
 import { Flag, PageHeader } from "@/components/ui";
 import { languageName } from "@/lib/constants";
 import { access, allows } from "@/lib/access";
@@ -23,11 +22,11 @@ export default async function TraineesPage({
   const list = one(params.list) || "progress";
   const query = one(params.q);
   const who = await access();
-  const showInactive = who.role === "admin" && one(params.inactive) === "1";
-  const data = await getDashboard({ status: "all", query, showInactive });
+  const data = await getDashboard({ status: "all", query });
+  const completed = (row: (typeof data.rows)[number]) => row.scheduleComplete && row.rosterActive;
   const rows = data.rows.filter((row) => {
     if (list === "all") return true;
-    if (list === "done") return row.scheduleComplete;
+    if (list === "done") return completed(row);
     return !row.scheduleComplete;
   });
   const groups = data.stores.map((store) => ({
@@ -36,7 +35,7 @@ export default async function TraineesPage({
   }));
   const counts = {
     progress: data.rows.filter((row) => !row.scheduleComplete).length,
-    done: data.rows.filter((row) => row.scheduleComplete).length,
+    done: data.rows.filter((row) => completed(row)).length,
     all: data.rows.length,
   };
 
@@ -45,7 +44,7 @@ export default async function TraineesPage({
       <PageHeader
         kicker="Roster"
         title="Trainees"
-        description="In progress is anyone who has not finished Foundation plus every path they have. Completed means those sections are all done."
+        description="In progress is anyone who has not finished Foundation plus every path they have. Completed means those sections are all done. People marked inactive on the employee roster stay off every list until they are active again."
         actions={
           <div className="flex flex-wrap gap-2">
             {allows(who, "sign_off") ? (
@@ -61,9 +60,6 @@ export default async function TraineesPage({
           </div>
         }
       />
-      <div className="mb-3">
-        <InactiveToggle admin={who.role === "admin"} on={showInactive} path="/trainees" query={{ q: query, list: list === "progress" ? "" : list }} />
-      </div>
       <div className="mb-4 max-w-xs">
         <Suspense fallback={null}>
           <TraineeSearch />

@@ -208,9 +208,13 @@ export function rosterCsvBody(text: string, contentType: string) {
   );
 }
 
-export function visibleLinkedWhere(showInactive: boolean) {
-  if (showInactive) return {};
+export function visibleLinkedWhere(_showInactive?: boolean) {
   return { OR: [{ employeeId: null }, { employee: { is: { active: true } } }] };
+}
+
+export function onActiveRoster(person: { employeeId?: string | null; employee?: { active: boolean } | null }) {
+  if (!person.employeeId) return true;
+  return person.employee?.active === true;
 }
 
 export async function showInactiveEmployees(requested: boolean) {
@@ -741,6 +745,26 @@ export async function normalizeStoredPersonNames() {
     note("trainer", person.name, next);
   }
   return { employees, trainees, trainers, examples };
+}
+
+export type RosterList = "active" | "all" | "only";
+
+export function rosterList(value: string | undefined): RosterList {
+  if (value === "only") return "only";
+  if (value === "1" || value === "all") return "all";
+  return "active";
+}
+
+export function rosterListParam(list: RosterList) {
+  if (list === "all") return "1";
+  if (list === "only") return "only";
+  return "";
+}
+
+export function employeeOnRosterList(active: boolean, list: RosterList) {
+  if (list === "only") return !active;
+  if (list === "active") return active;
+  return true;
 }
 
 export async function listEmployees() {

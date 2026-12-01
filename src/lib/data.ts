@@ -15,7 +15,7 @@ import {
 import { SECTIONS, blockStart, canonicalTrainerPosition, compareTrainers, moduleKind, type SectionId } from "./constants";
 import { parseCsv, toCsv } from "./csv";
 import { prisma } from "./db";
-import { linkEmployees, linkedPosition, mapJobTitle, rosterPositionForName, visibleLinkedWhere } from "./employees";
+import { linkEmployees, linkedPosition, mapJobTitle, onActiveRoster, rosterPositionForName, visibleLinkedWhere } from "./employees";
 import { hashPassword, verifyPassword } from "./passwords";
 import { matchSharedStorePassword, upsertSharedStoreUser } from "./users";
 import { safeEqual } from "./session";
@@ -83,7 +83,7 @@ type TraineeRecord = {
   status: string;
   isSample: boolean;
   store: { id: string; number: string; name: string };
-  employee?: { position: string } | null;
+  employee?: { position: string; active: boolean } | null;
   enrollments: { path: string; startedOn: string; completedOn: string | null }[];
   modules: {
     id: string;
@@ -116,7 +116,7 @@ type TraineeRecord = {
 
 const traineeInclude = {
   store: true,
-  employee: { select: { position: true } },
+  employee: { select: { position: true, active: true } },
   enrollments: true,
   modules: { include: { module: true, trainer: { include: { employee: { select: { position: true } } } } } },
 } as const;
@@ -198,6 +198,7 @@ function toSummary(trainee: TraineeRecord, today: string): TraineeSummary {
     firstPathCompletedOn: trainee.firstPathCompletedOn,
     pathLabel: pathLabel(paths),
     scheduleComplete: paths.length > 0 && progress.total > 0 && progress.completed === progress.total,
+    rosterActive: onActiveRoster(trainee),
     firstPathComplete: Boolean(first) && firstProgress.total > 0 && firstProgress.completed === firstProgress.total,
     startDate: trainee.startDate,
     status: trainee.status,
@@ -399,7 +400,12 @@ export async function getDashboard(filters: {
   ]);
   const summaries = trainees.map((trainee) => toSummary(trainee as TraineeRecord, today));
   const status = filters.status || "ACTIVE";
-  const byStatus = status === "all" ? summaries : summaries.filter((row) => row.status === status);
+  const byStatus =
+    status === "all"
+      ? summaries
+      : status === "COMPLETED"
+        ? summaries.filter((row) => row.status === "COMPLETED" && row.rosterActive)
+        : summaries.filter((row) => row.status === status);
   const activeCounts = new Map<string, number>();
   for (const row of summaries) {
     if (row.status === "ACTIVE") {
@@ -465,7 +471,7 @@ export async function listStoreChoices() {
   return stores.map((store) => ({ id: store.id, number: store.number, name: store.name }));
 }
 
-export async function getTrainee(id: string, scope?: Access, showInactive = false): Promise<TraineeDetail | null> {
+export async function getTrainee(id: string, scope?: Access, _showInactive = false): Promise<TraineeDetail | null> {
   const who = scope ?? (await access());
   const today = todayIso();
   const storesWhere = storeIdWhere(who);
@@ -476,16 +482,13 @@ export async function getTrainee(id: string, scope?: Access, showInactive = fals
       orderBy: { number: "asc" },
     }),
     prisma.staff.findMany({
-      where: { active: true, qualified: true, ...visibleLinkedWhere(showInactive), ...(storesWhere ? { store: storesWhere } : {}) },
+      where: { active: true, qualified: true, ...visibleLinkedWhere(), ...(storesWhere ? { store: storesWhere } : {}) },
       include: { employee: { select: { position: true } } },
     }),
   ]);
   if (!trainee) return null;
   if (!seesStoreId(who, trainee.storeId)) return null;
-  if (!showInactive && trainee.employeeId) {
-    const employer = await prisma.employee.findUnique({ where: { id: trainee.employeeId } });
-    if (employer && !employer.active) return null;
-  }
+  if (trainee.employeeId && trainee.employee?.active !== true) return null;
   const record = trainee as TraineeRecord;
   const options: TrainerOption[] = trainers
     .filter((person) => person.storeId === record.storeId)
@@ -2548,7 +2551,7 @@ export async function applyRosterSync(entries: RosterEntry[]) {
 export async function getRosterPage() {
   assertPermission(await access(), "roster_import");
   const [stores, sync] = await Promise.all([
-    prisma.store.findMany({ orderBy: { number: "asc" }, include: { staff: { include: { employee: { select: { position: true } } } } } }),
+    prisma.store.findMany({ orderBy: { number: "asc" }, include: { staff: { include: { employee: { select: { position: true, active: true } } } } } }),
     prisma.rosterSync.findFirst({ orderBy: { createdAt: "desc" } }),
   ]);
   return {
@@ -2557,7 +2560,7 @@ export async function getRosterPage() {
       number: store.number,
       name: store.name,
       trainers: store.staff
-        .filter((person) => person.active && person.qualified)
+        .filter((person) => person.active && person.qualified && onActiveRoster(person))
         .map((person) => ({
           id: person.id,
           name: person.name,
@@ -2568,7 +2571,7 @@ export async function getRosterPage() {
         }))
         .sort(compareTrainers),
       removed: store.staff
-        .filter((person) => !person.active)
+        .filter((person) => !person.active && onActiveRoster(person))
         .map((person) => ({
           id: person.id,
           name: person.name,

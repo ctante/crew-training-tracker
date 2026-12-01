@@ -1,11 +1,9 @@
 import Link from "next/link";
 import { CollapsibleSections } from "@/components/collapsible-sections";
-import { InactiveToggle } from "@/components/inactive-toggle";
 import { DateRangeFilters } from "@/components/date-range-filters";
 import { StoreMultiSelect } from "@/components/store-multi-select";
 import { PageHeader, ghostButton } from "@/components/ui";
 import { formatShortDate, many, one, storeLabel, withParams } from "@/lib/format";
-import { access } from "@/lib/access";
 import { getReports, type ReportKind } from "@/lib/reports";
 
 export const dynamic = "force-dynamic";
@@ -31,15 +29,12 @@ export default async function ReportsPage({
   const requested = many(params.store);
   const entire = one(params.org) === "1" || requested.length === 0;
   const range = one(params.range) || "all";
-  const who = await access();
-  const showInactive = who.role === "admin" && one(params.inactive) === "1";
   const data = await getReports({
     storeNumbers: requested,
     entireOrg: entire,
     range,
     from: one(params.from),
     to: one(params.to),
-    showInactive,
   });
   const query = {
     report,
@@ -71,9 +66,6 @@ export default async function ReportsPage({
           </a>
         }
       />
-      <div className="mb-3">
-        <InactiveToggle admin={who.role === "admin"} on={showInactive} path="/reports" query={query} />
-      </div>
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
         {TABS.map((tab) => (
           <Link
@@ -111,7 +103,7 @@ export default async function ReportsPage({
 }
 
 function description(report: ReportKind) {
-  if (report === "completion") return "Trainees, average percent complete, how many finished, how many are still in progress, and overdue sessions.";
+  if (report === "completion") return "Trainees, average percent complete, how many finished and are still active on the roster, how many are still in progress, and overdue sessions.";
   if (report === "overdue") return "Sessions dated before today that are not done, by restaurant and by trainer.";
   if (report === "trainers") return "Sessions marked done in the selected dates, counted for each trainer.";
   if (report === "time") return "Days from the start date to Foundation done, and to the first path done.";

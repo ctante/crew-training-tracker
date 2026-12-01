@@ -462,7 +462,8 @@ function employeePath(formData: FormData, extra: Record<string, string>) {
   if (store && store !== "all") params.set("store", store);
   if (position && position !== "all") params.set("position", position);
   if (query) params.set("q", query);
-  if (formData.get("inactive") === "1") params.set("inactive", "1");
+  const inactive = String(formData.get("inactive") || "");
+  if (inactive === "1" || inactive === "all" || inactive === "only") params.set("inactive", inactive === "all" ? "1" : inactive);
   for (const [key, value] of Object.entries(extra)) {
     if (value) params.set(key, value);
   }
@@ -516,6 +517,16 @@ export async function deactivateEmployeeAction(formData: FormData) {
   }
   refreshAll();
   redirect(employeePath(formData, { saved: "inactive" }));
+}
+
+export async function activateEmployeeAction(formData: FormData) {
+  try {
+    await setEmployeeActive(String(formData.get("id") || ""), true);
+  } catch (error) {
+    redirect(employeePath(formData, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(employeePath(formData, { saved: "active" }));
 }
 
 export async function importEmployeesAction(formData: FormData) {
