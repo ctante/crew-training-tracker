@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { access, allows, canSeeManyStores, visibleStoreNumbers } from "./access";
+import { access, allows, canSeeManyStores, isFullAdmin, visibleStoreNumbers } from "./access";
 import { toCsv } from "./csv";
 import { SECTION_TITLES, type SectionId } from "./constants";
 import { prisma } from "./db";
@@ -211,7 +211,7 @@ export async function getReports(filters: {
     storeNumber: !canSeeManyStores(who)
       ? "Total"
       : selected.length === known.length
-        ? who.role === "admin"
+        ? isFullAdmin(who)
           ? "Entire org"
           : "Your restaurants"
         : "Selected stores",
@@ -379,7 +379,7 @@ export async function getReports(filters: {
     today,
     locked: !canSeeManyStores(who),
     entireOrg: canSeeManyStores(who) && selected.length === known.length,
-    orgWide: who.role === "admin",
+    orgWide: isFullAdmin(who),
     stores: known,
     selected,
     range: window.range,

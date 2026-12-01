@@ -1,10 +1,11 @@
 import { prisma } from "./db";
+import { assertNotOwnerPassword } from "./owner";
 import { hashPassword, verifyPassword } from "./passwords";
-import { safeEqual } from "./session";
-import { allows, preserveAdminGrants, seesStoreId, type Access } from "./access";
+import { allows, isFullAdmin, preserveAdminGrants, seesStoreId, type Access } from "./access";
 import {
   effectivePermissions,
   isUserRole,
+  offersPasswordReset,
   overridesFor,
   type Permission,
   type PermissionMap,
@@ -45,14 +46,14 @@ export function normalizeLogin(value: string) {
 }
 
 function actorStoreIds(actor: Access): string[] | null {
-  if (actor.role === "admin") return null;
+  if (isFullAdmin(actor)) return null;
   if (actor.role === "supervisor") return actor.storeIds;
   return [actor.storeId];
 }
 
 export function userVisibleTo(actor: Access, user: { role: UserRole; storeIds: string[] }) {
-  if (actor.role !== "admin" && !allows(actor, "users")) return false;
-  if (actor.role === "admin") return true;
+  if (!isFullAdmin(actor) && !allows(actor, "users")) return false;
+  if (isFullAdmin(actor)) return true;
   if (user.role !== "USER" && user.role !== "MANAGER") return false;
   const mine = actorStoreIds(actor) ?? [];
   return user.storeIds.length > 0 && user.storeIds.every((id) => mine.includes(id));
@@ -70,8 +71,8 @@ export function normalizeAssignment(role: UserRole, storeIds: string[], permissi
 }
 
 function assertActorCanSave(actor: Access, role: UserRole, storeIds: string[]) {
-  if (!allows(actor, "users") && actor.role !== "admin") throw new Error("You cannot change user accounts.");
-  if (actor.role === "admin") return;
+  if (!allows(actor, "users") && !isFullAdmin(actor)) throw new Error("You cannot change user accounts.");
+  if (isFullAdmin(actor)) return;
   if (role !== "USER" && role !== "MANAGER") {
     throw new Error("You can add Managers and Users for your restaurants. Only an Admin can add Supervisors or Admins.");
   }
@@ -79,10 +80,7 @@ function assertActorCanSave(actor: Access, role: UserRole, storeIds: string[]) {
 }
 
 async function rejectSharedPasswords(password: string, ignoreStoreId?: string) {
-  const adminPassword = process.env.APP_PASSWORD;
-  if (adminPassword && safeEqual(password, adminPassword)) {
-    throw new Error("Choose a password that is different from the admin password.");
-  }
+  await assertNotOwnerPassword(password);
   const stores = await prisma.store.findMany({ where: { passwordHash: { not: null } } });
   for (const store of stores) {
     if (store.id === ignoreStoreId) continue;
@@ -170,7 +168,7 @@ export async function saveAppUser(actor: Access, draft: UserDraft, defaults: Rol
     throw new Error("Use a username or email made of letters, numbers, and . _ @ + -.");
   }
   const role = draft.role;
-  if (!isUserRole(role)) throw new Error("Choose a role.");
+  if (role === "OWNER" || !isUserRole(role)) throw new Error("Choose a role.");
   const existing = draft.id
     ? await prisma.appUser.findUnique({ where: { id: draft.id }, include: { stores: { include: { store: true } } } })
     : null;
@@ -248,15 +246,67 @@ export async function saveAppUser(actor: Access, draft: UserDraft, defaults: Rol
   return saved.id;
 }
 
+export async function resetAppUserPassword(actor: Access, userId: string, password: string, confirm: string) {
+  const existing = await prisma.appUser.findUnique({
+    where: { id: userId },
+    include: { stores: { include: { store: true } } },
+  });
+  if (!existing || !isUserRole(existing.role)) throw new Error("That user is no longer on the list.");
+  if (!offersPasswordReset(existing.role)) throw new Error("Set a User password from the account form.");
+  const storeIds = existing.stores.map((link) => link.storeId);
+  if (!userVisibleTo(actor, { role: existing.role, storeIds })) {
+    throw new Error("That user is outside the restaurants you can manage.");
+  }
+  assertActorCanSave(actor, existing.role, storeIds);
+  if (password.length < 1) throw new Error("Enter a password.");
+  if (password !== confirm) throw new Error("Type the same password in both fields.");
+  await rejectSharedPasswords(password);
+  const passwordHash = await hashPassword(password);
+  await prisma.appUser.update({
+    where: { id: existing.id },
+    data: { passwordHash, sessionVersion: { increment: 1 } },
+  });
+  await syncRestaurantPassword(existing.id, existing.passwordHash);
+}
+
+export async function changeAccountPassword(actor: Access, current: string, password: string, confirm: string) {
+  if (actor.role === "owner" || actor.role === "store") throw new Error("This account uses a different password.");
+  if (!canChangeAccount(actor)) throw new Error("This account changes its password from Users.");
+  if (!actor.userId) throw new Error("Sign in again, then change the password.");
+  const existing = await prisma.appUser.findUnique({
+    where: { id: actor.userId },
+    include: { stores: { include: { store: true } } },
+  });
+  if (!existing || !existing.active || !isUserRole(existing.role) || !offersPasswordReset(existing.role)) {
+    throw new Error("This account changes its password from Users.");
+  }
+  if (!(await verifyPassword(current, existing.passwordHash))) throw new Error("The current password does not match.");
+  if (password.length < 1) throw new Error("Enter a password.");
+  if (password !== confirm) throw new Error("Type the same password in both fields.");
+  if (await verifyPassword(password, existing.passwordHash)) throw new Error("Choose a different password.");
+  await rejectSharedPasswords(password);
+  const passwordHash = await hashPassword(password);
+  const saved = await prisma.appUser.update({
+    where: { id: existing.id },
+    data: { passwordHash, sessionVersion: { increment: 1 } },
+  });
+  await syncRestaurantPassword(existing.id, existing.passwordHash);
+  return saved.sessionVersion;
+}
+
+function canChangeAccount(actor: Access) {
+  return actor.role === "admin" || actor.role === "supervisor" || actor.role === "manager";
+}
+
 export async function resetUserPermissions(actor: Access, userId: string) {
-  if (actor.role !== "admin") throw new Error("Only an Admin can reset permissions to the role defaults.");
+  if (!isFullAdmin(actor)) throw new Error("Only an Admin can reset permissions to the role defaults.");
   const existing = await prisma.appUser.findUnique({ where: { id: userId } });
   if (!existing || !isUserRole(existing.role)) throw new Error("That user is no longer on the list.");
   await prisma.appUser.update({ where: { id: userId }, data: { permissionOverrides: {} } });
 }
 
 export async function saveRoleDefaults(actor: Access, role: UserRole, keys: Permission[]) {
-  if (actor.role !== "admin") throw new Error("Only an Admin can change role defaults.");
+  if (!isFullAdmin(actor)) throw new Error("Only an Admin can change role defaults.");
   if (role === "ADMIN") throw new Error("Admins always keep every permission. Change an Admin on that person's account.");
   const clean = [...new Set(keys)];
   await prisma.roleDefault.upsert({

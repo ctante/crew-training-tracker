@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import sheet from "./development-sheet.json";
-import { access, allows, assertPermission, seesStoreId, visibleStoreNumbers, type Access } from "./access";
+import { access, allows, assertPermission, isFullAdmin, seesStoreId, visibleStoreNumbers, type Access } from "./access";
 import { canonicalTrainerPosition, compareTrainers, developmentPosition } from "./constants";
 import { parseCsv, toCsv } from "./csv";
 import { prisma } from "./db";
@@ -423,14 +423,14 @@ export async function copyDevelopmentWeek(weekStart: string, storeNumbers: strin
 
 export async function listDevelopmentTasks() {
   const who = await access();
-  if (who.role !== "admin") redirect("/");
+  if (!isFullAdmin(who)) redirect("/");
   const tasks = await prisma.developmentTask.findMany();
   return tasks.sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" }));
 }
 
 export async function addDevelopmentTask(label: string) {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can change development activity options.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can change development activity options.");
   const name = label.trim();
   if (!name) throw new Error("Enter a name.");
   const last = await prisma.developmentTask.findFirst({ orderBy: { sortOrder: "desc" } });
@@ -439,7 +439,7 @@ export async function addDevelopmentTask(label: string) {
 
 export async function renameDevelopmentTask(id: string, label: string) {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can change development activity options.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can change development activity options.");
   const name = label.trim();
   if (!name) throw new Error("Enter a name.");
   const current = await prisma.developmentTask.findUnique({ where: { id } });
@@ -451,7 +451,7 @@ export async function renameDevelopmentTask(id: string, label: string) {
 
 export async function removeDevelopmentTask(id: string) {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can change development activity options.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can change development activity options.");
   await prisma.developmentTask.delete({ where: { id } });
 }
 

@@ -8,8 +8,10 @@ import { chooseDisplayName, employeeOnRosterList, linkEmployees, mapJobTitle, na
 import { prisma } from "../src/lib/db";
 import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
 import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
-import { CODE_ROLE_DEFAULTS, effectivePermissions, overridesFor, roleDefaults } from "../src/lib/permissions";
-import { saveAppUser } from "../src/lib/users";
+import { adminSections } from "../src/lib/access";
+import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, overridesFor, roleDefaults } from "../src/lib/permissions";
+import { changeOwnerPassword } from "../src/lib/owner";
+import { matchUserLogin, resetAppUserPassword, saveAppUser } from "../src/lib/users";
 import { loadModuleSeeds } from "../src/lib/module-csv";
 import { inferPathChoice, summarize, trainingPaths } from "../src/lib/progress";
 import { parseDevelopmentReport } from "../src/lib/roster/parse";
@@ -543,8 +545,14 @@ Zed Unqualified,05207,Shift Manager,No
     const rotated = await prisma.store.findUniqueOrThrow({ where: { id: storeA.id } });
     assert.ok(rotated.sessionVersion > withPassword.sessionVersion);
     assert.equal(await matchLogin("restaurant-pass-1"), null);
+    await prisma.ownerAccount.update({ where: { id: "owner" }, data: { passwordHash: null, sessionVersion: 1 } });
     const adminLogin = await matchLogin(process.env.APP_PASSWORD ?? "");
-    assert.equal(adminLogin?.role, "admin");
+    assert.equal(adminLogin?.role, "owner");
+    assert.equal(adminSections({ role: "admin", permissions: roleDefaults("ADMIN") }).some((link) => link.href === "/admin/access" || link.label === "Store Passwords"), false);
+    assert.equal(offersPasswordReset("USER"), false);
+    assert.equal(offersPasswordReset("MANAGER"), true);
+    assert.equal(offersPasswordReset("SUPERVISOR"), true);
+    assert.equal(offersPasswordReset("ADMIN"), true);
     assert.equal(roleDefaults("USER").sign_off, true);
     assert.equal(roleDefaults("USER").schedule, false);
     assert.equal(roleDefaults("MANAGER").schedule, true);
@@ -631,6 +639,64 @@ Zed Unqualified,05207,Shift Manager,No
         CODE_ROLE_DEFAULTS,
       ),
     );
+    await saveAppUser(
+      { role: "owner", permissions: roleDefaults("ADMIN") },
+      {
+        id: onlyAdmin,
+        name: "Owner Edited Admin",
+        login: "only-admin-check",
+        password: "",
+        confirm: "",
+        role: "ADMIN",
+        storeIds: [],
+        active: true,
+        permissions: roleDefaults("ADMIN"),
+      },
+      CODE_ROLE_DEFAULTS,
+    );
+    assert.equal((await prisma.appUser.findUniqueOrThrow({ where: { id: onlyAdmin } })).name, "Owner Edited Admin");
+    await assert.rejects(() =>
+      saveAppUser(
+        { role: "admin", permissions: roleDefaults("ADMIN") },
+        {
+          name: "Not An Owner",
+          login: "not-an-owner",
+          password: "not-owner-pass",
+          confirm: "not-owner-pass",
+          role: "OWNER",
+          storeIds: [],
+          active: true,
+          permissions: roleDefaults("ADMIN"),
+        },
+        CODE_ROLE_DEFAULTS,
+      ),
+    );
+    const userId = await saveAppUser(
+      { role: "admin", permissions: roleDefaults("ADMIN") },
+      {
+        name: "User Check",
+        login: "user-check-login",
+        password: "user-pass-check",
+        confirm: "user-pass-check",
+        role: "USER",
+        storeIds: [storeA.id],
+        active: true,
+        permissions: roleDefaults("USER"),
+      },
+      CODE_ROLE_DEFAULTS,
+    );
+    await assert.rejects(() => resetAppUserPassword({ role: "admin", permissions: roleDefaults("ADMIN") }, userId, "user-pass-next", "user-pass-next"));
+    await resetAppUserPassword({ role: "owner", permissions: roleDefaults("ADMIN") }, managerId, "manager-pass-reset", "manager-pass-reset");
+    assert.equal((await matchUserLogin("manager-check", "manager-pass-reset"))?.userId, managerId);
+    await assert.rejects(() => changeOwnerPassword({ role: "admin", permissions: roleDefaults("ADMIN") }, process.env.APP_PASSWORD ?? "", "owner-pass-next", "owner-pass-next"));
+    const ownerVersion = await changeOwnerPassword({ role: "owner" }, process.env.APP_PASSWORD ?? "", "owner-pass-next", "owner-pass-next");
+    assert.equal((await matchLogin("owner-pass-next"))?.role, "owner");
+    assert.equal(await matchLogin(process.env.APP_PASSWORD ?? ""), null);
+    assert.ok(ownerVersion > 1);
+    const stored = await prisma.ownerAccount.findUniqueOrThrow({ where: { id: "owner" } });
+    assert.equal(stored.passwordHash?.includes("owner-pass-next"), false);
+    await prisma.ownerAccount.update({ where: { id: "owner" }, data: { passwordHash: null, sessionVersion: 1 } });
+    assert.equal((await matchLogin(process.env.APP_PASSWORD ?? ""))?.role, "owner");
     const row = await prisma.traineeModule.findFirst({ where: { traineeId: traineeB.id } });
     assert.ok(row);
     await assert.rejects(() =>
@@ -648,10 +714,11 @@ Zed Unqualified,05207,Shift Manager,No
     );
   } finally {
     await prisma.appUser.deleteMany({
-      where: { login: { in: [storeA.number, storeB.number, "manager-check", "admin-check-user", "only-admin-check"] } },
+      where: { login: { in: [storeA.number, storeB.number, "manager-check", "admin-check-user", "only-admin-check", "user-check-login", "not-an-owner"] } },
     });
     await prisma.store.update({ where: { id: storeA.id }, data: { passwordHash: null } });
     await prisma.store.update({ where: { id: storeB.id }, data: { passwordHash: null } });
+    await prisma.ownerAccount.update({ where: { id: "owner" }, data: { passwordHash: null, sessionVersion: 1 } });
   }
 
   const todaySessions = await getScheduledSessions({ range: "today" });

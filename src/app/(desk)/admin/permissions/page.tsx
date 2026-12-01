@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { AdminNav } from "@/components/admin-nav";
 import { RoleDefaultsForm } from "@/components/role-defaults-form";
 import { Flash, PageHeader } from "@/components/ui";
-import { access, loadRoleDefaults } from "@/lib/access";
+import { access, isFullAdmin, loadRoleDefaults } from "@/lib/access";
 import { one } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ export default async function RoleDefaultsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const who = await access();
-  if (who.role !== "admin") redirect("/admin/users");
+  if (!isFullAdmin(who)) redirect("/admin/users");
   const params = await searchParams;
   const defaults = await loadRoleDefaults();
 

@@ -6,7 +6,7 @@ import { ConfirmSubmit } from "@/components/confirm-submit";
 import { EmployeeNameField } from "@/components/employee-name-field";
 import { PositionSelect } from "@/components/position-select";
 import { Flash, PageHeader, fieldClass, ghostButton, primaryButton } from "@/components/ui";
-import { access } from "@/lib/access";
+import { access, isFullAdmin } from "@/lib/access";
 import { employeeOnRosterList, listEmployees, positionChoices, recentRosterNotes, rosterList, rosterListParam } from "@/lib/employees";
 import { listStoreChoices } from "@/lib/data";
 import { one, storeLabel } from "@/lib/format";
@@ -21,7 +21,7 @@ export default async function EmployeesPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const who = await access();
-  if (who.role !== "admin") redirect("/");
+  if (!isFullAdmin(who)) redirect("/");
   const params = await searchParams;
   const [people, stores, positions, notes] = await Promise.all([
     listEmployees(),

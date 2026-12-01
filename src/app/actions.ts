@@ -7,7 +7,6 @@ import {
   createStaff,
   markModuleLinkOk,
   matchLogin,
-  setStorePassword,
   addCatalogModule,
   addSecondPath,
   bulkSignOff,
@@ -29,7 +28,8 @@ import {
   updateStoreName,
   updateTrainee,
 } from "@/lib/data";
-import { access, loadRoleDefaults, requireAdmin } from "@/lib/access";
+import { access, canChangeOwnPassword, loadRoleDefaults, requireAdmin } from "@/lib/access";
+import { changeOwnerPassword } from "@/lib/owner";
 import { effectivePermissions, isPermission, isUserRole, type Permission, type UserRole } from "@/lib/permissions";
 import {
   addDevelopmentPerson,
@@ -46,7 +46,7 @@ import {
   updateDevelopmentPerson,
 } from "@/lib/development";
 import { addEmployee, dismissRosterCorrections, importEmployeeCsv, setEmployeeActive, updateEmployee } from "@/lib/employees";
-import { matchUserLogin, resetUserPermissions, saveAppUser, saveRoleDefaults, type UserDraft } from "@/lib/users";
+import { changeAccountPassword, matchUserLogin, resetAppUserPassword, resetUserPermissions, saveAppUser, saveRoleDefaults, type UserDraft } from "@/lib/users";
 import { prisma } from "@/lib/db";
 import { SESSION_COOKIE, createSessionToken, safeNextPath, sessionCookieOptions } from "@/lib/session";
 import { seedDatabase } from "@/lib/seed-run";
@@ -544,8 +544,11 @@ export async function importEmployeesAction(formData: FormData) {
 }
 
 export async function signInAction(input: { login?: string; password: string; nextPath: string }) {
-  if (!process.env.APP_PASSWORD) return { error: "Access is not configured yet. Add APP_PASSWORD on the host." };
   if (!process.env.SESSION_SECRET) return { error: "Access is not configured yet. Add SESSION_SECRET on the host." };
+  if (!process.env.APP_PASSWORD) {
+    const owner = await prisma.ownerAccount.findUnique({ where: { id: "owner" } });
+    if (!owner?.passwordHash) return { error: "Access is not configured yet. Add APP_PASSWORD on the host." };
+  }
   const login = (input.login ?? "").trim();
   const jar = await cookies();
   const nextPath = safeNextPath(input.nextPath);
@@ -564,7 +567,13 @@ export async function signInAction(input: { login?: string; password: string; ne
   }
   const match = await matchLogin(input.password);
   if (!match) return { error: "That password does not match." };
-  jar.set(SESSION_COOKIE, await createSessionToken(match), sessionCookieOptions());
+  jar.set(
+    SESSION_COOKIE,
+    await createSessionToken(
+      match.role === "owner" ? { role: "owner", version: match.version } : { role: "user", userId: match.userId, version: match.version },
+    ),
+    sessionCookieOptions(),
+  );
   redirect(match.role === "user" && nextPath.startsWith("/admin") ? "/" : nextPath);
 }
 
@@ -609,14 +618,34 @@ export async function signOutAction() {
   redirect("/login");
 }
 
-export async function setStorePasswordAction(formData: FormData) {
-  const storeId = String(formData.get("storeId") || "");
+export async function resetUserPasswordAction(input: { userId: string; password: string; confirm: string }) {
   try {
-    await setStorePassword(storeId, String(formData.get("password") || ""), String(formData.get("confirm") || ""));
+    const who = await access();
+    await resetAppUserPassword(who, input.userId, input.password, input.confirm);
+    refreshAll();
+    return { ok: true as const };
   } catch (error) {
-    redirect(`/admin/access?error=${encodeURIComponent(message(error))}#store-${storeId}`);
+    return { error: message(error) };
   }
-  redirect(`/admin/access?saved=1#store-${storeId}`);
+}
+
+export async function changePasswordAction(input: { current: string; password: string; confirm: string }) {
+  try {
+    const who = await access();
+    if (!canChangeOwnPassword(who)) throw new Error("This account changes its password from Users.");
+    const version = who.role === "owner" ? await changeOwnerPassword(who, input.current, input.password, input.confirm) : await changeAccountPassword(who, input.current, input.password, input.confirm);
+    const jar = await cookies();
+    if (who.role === "owner") {
+      jar.set(SESSION_COOKIE, await createSessionToken({ role: "owner", version }), sessionCookieOptions());
+    } else if (who.role === "admin" || who.role === "supervisor" || who.role === "manager") {
+      if (!who.userId) throw new Error("Sign in again, then change the password.");
+      jar.set(SESSION_COOKIE, await createSessionToken({ role: "user", userId: who.userId, version }), sessionCookieOptions());
+    }
+    refreshAll();
+    return { ok: true as const };
+  } catch (error) {
+    return { error: message(error) };
+  }
 }
 
 function developmentPath(week: string, store: string, position: string, extra?: Record<string, string>) {

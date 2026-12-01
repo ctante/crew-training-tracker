@@ -3,6 +3,7 @@ export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
 export type SessionClaims =
   | { role: "admin"; exp: number }
+  | { role: "owner"; version: number; exp: number }
   | { role: "store"; storeId: string; version: number; exp: number }
   | { role: "user"; userId: string; version: number; exp: number };
 
@@ -52,6 +53,7 @@ export function safeEqual(left: string, right: string) {
 export async function createSessionToken(
   input:
     | { role: "admin" }
+    | { role: "owner"; version: number }
     | { role: "store"; storeId: string; version: number }
     | { role: "user"; userId: string; version: number },
 ) {
@@ -61,9 +63,11 @@ export async function createSessionToken(
   const payload: SessionClaims =
     input.role === "admin"
       ? { role: "admin", exp }
-      : input.role === "store"
-        ? { role: "store", storeId: input.storeId, version: input.version, exp }
-        : { role: "user", userId: input.userId, version: input.version, exp };
+      : input.role === "owner"
+        ? { role: "owner", version: input.version, exp }
+        : input.role === "store"
+          ? { role: "store", storeId: input.storeId, version: input.version, exp }
+          : { role: "user", userId: input.userId, version: input.version, exp };
   const body = bytesToBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
   const signature = await hmac(body, key);
   return `${body}.${signature}`;
@@ -80,6 +84,7 @@ export async function verifySessionToken(token: string | undefined | null): Prom
     const payload = JSON.parse(new TextDecoder().decode(base64UrlToBytes(body))) as SessionClaims;
     if (typeof payload.exp !== "number" || payload.exp <= Date.now()) return null;
     if (payload.role === "admin") return payload;
+    if (payload.role === "owner" && Number.isInteger(payload.version)) return payload;
     if (payload.role === "store" && payload.storeId && Number.isInteger(payload.version)) return payload;
     if (payload.role === "user" && payload.userId && Number.isInteger(payload.version)) return payload;
     return null;

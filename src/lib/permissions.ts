@@ -116,6 +116,10 @@ export const CODE_ROLE_DEFAULTS: Record<UserRole, Permission[]> = {
 export type PermissionMap = Record<Permission, boolean>;
 export type RoleDefaultMap = Record<UserRole, Permission[]>;
 
+export function offersPasswordReset(role: UserRole) {
+  return role === "MANAGER" || role === "SUPERVISOR" || role === "ADMIN";
+}
+
 export function isUserRole(value: string): value is UserRole {
   return USER_ROLES.includes(value as UserRole);
 }
@@ -198,6 +202,6 @@ export const ROLE_SUMMARIES: { role: UserRole; title: string; text: string }[] =
   {
     role: "ADMIN",
     title: "Admin",
-    text: "Every restaurant and every Admin page, including editing the development week. The admin password still signs in without a username.",
+    text: "Every restaurant and every Admin page, including editing the development week. Admins sign in with a username and password.",
   },
 ];
