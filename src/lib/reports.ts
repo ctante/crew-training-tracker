@@ -76,8 +76,8 @@ type TraineeBundle = {
   foundationDone: string;
   foundationPercent: number;
   pathDone: string;
-  overdue: { trainerName: string; date: string; sortOrder: number }[];
-  completedInRange: { trainerName: string; date: string; sortOrder: number }[];
+  overdue: { trainerName: string; date: string; sortOrder: number; moduleName: string; sectionTitle: string }[];
+  completedInRange: { trainerName: string; date: string; sortOrder: number; moduleName: string; sectionTitle: string }[];
 };
 
 function asSection(value: string): SectionId {
@@ -104,6 +104,48 @@ function traineeHasModule(
   );
 }
 
+const LIST_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export type DetailLine = {
+  personId: string;
+  storeNumber: string;
+  person: string;
+  sectionTitle: string;
+  moduleName: string;
+  status: string;
+  date: string;
+  trainer: string;
+  sortOrder: number;
+};
+
+function listDate(iso: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
+  const [year, month, day] = iso.split("-");
+  return `${LIST_MONTHS[Number(month) - 1]} ${Number(day)}, ${year}`;
+}
+
+function personMarks(row: TraineeBundle) {
+  const statuses: string[] = [];
+  if (row.paths.length === 0) statuses.push("Needs a Path");
+  else if (row.scheduleComplete) statuses.push("Completed");
+  else statuses.push("In Progress");
+  if (row.overdue.length) statuses.push("Overdue");
+  if (row.status === "PAUSED") statuses.push("Paused");
+  let date = "In progress";
+  if (row.scheduleComplete) date = row.pathDone ? listDate(row.pathDone) : "No date recorded";
+  else if (row.paths.length === 0) date = row.foundationDone ? listDate(row.foundationDone) : "Needs a path";
+  else if (row.foundationDone) date = listDate(row.foundationDone);
+  else if (row.overdue.length) date = listDate([...row.overdue].map((item) => item.date).sort()[0]);
+  return { statuses, date };
+}
+
+function moduleMark(completed: boolean, completedDate: string | null, scheduledDate: string | null, today: string) {
+  if (completed) return { status: "Completed", date: completedDate ? listDate(completedDate) : "No date recorded" };
+  if (scheduledDate && scheduledDate < today) return { status: "Overdue", date: listDate(scheduledDate) };
+  if (scheduledDate) return { status: "Scheduled", date: listDate(scheduledDate) };
+  return { status: "Not Completed", date: "Not completed" };
+}
+
 function average(values: number[]): number | null {
   if (!values.length) return null;
   return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
@@ -122,6 +164,7 @@ export async function getReports(filters: {
   position?: string;
   moduleSortOrders?: number[] | null;
   personIds?: string[] | null;
+  statuses?: string[] | null;
 }) {
   const who = await access();
   if (!allows(who, "reports")) redirect("/");
@@ -144,6 +187,7 @@ export async function getReports(filters: {
   const personText = (filters.query ?? "").trim();
   const personQuery = personText.toLowerCase();
   const personIds = filters.personIds ? new Set(filters.personIds) : null;
+  const statusFilter = filters.statuses ? [...filters.statuses] : null;
   const pathFilter = filters.path && filters.path !== "all" ? filters.path : "";
   const positionFilter = filters.position && filters.position !== "all" ? filters.position : "";
   const moduleOrders = filters.moduleSortOrders ? new Set(filters.moduleSortOrders) : null;
@@ -218,7 +262,13 @@ export async function getReports(filters: {
             row.scheduledDate &&
             row.scheduledDate < today,
         )
-        .map((row) => ({ trainerName: row.trainerLabel || "No trainer", date: row.scheduledDate!, sortOrder: row.module.sortOrder })),
+        .map((row) => ({
+          trainerName: row.trainerLabel || "No trainer",
+          date: row.scheduledDate!,
+          sortOrder: row.module.sortOrder,
+          moduleName: row.module.name,
+          sectionTitle: SECTION_TITLES[trainee.language === "es" ? "es" : "en"][asSection(row.module.section)],
+        })),
       completedInRange: visible
         .filter(
           (row) =>
@@ -228,7 +278,13 @@ export async function getReports(filters: {
             row.completedDate >= window.start &&
             row.completedDate <= window.end,
         )
-        .map((row) => ({ trainerName: row.trainerLabel || "No trainer", date: row.completedDate!, sortOrder: row.module.sortOrder })),
+        .map((row) => ({
+          trainerName: row.trainerLabel || "No trainer",
+          date: row.completedDate!,
+          sortOrder: row.module.sortOrder,
+          moduleName: row.module.name,
+          sectionTitle: SECTION_TITLES[trainee.language === "es" ? "es" : "en"][asSection(row.module.section)],
+        })),
     };
   });
 
@@ -454,6 +510,52 @@ export async function getReports(filters: {
       }));
   });
 
+  const detailLines: DetailLine[] = trainees.flatMap((trainee) => {
+    const paths = activeTrainingPaths(trainee.path, trainee.secondPath);
+    return trainee.modules
+      .filter(
+        (row) =>
+          row.module.language === trainee.language &&
+          onTrainingPaths(asSection(row.module.section), paths, row.module.archived),
+      )
+      .filter((row) => !moduleOrders || moduleOrders.has(row.module.sortOrder))
+      .map((row) => {
+        const marked = moduleMark(row.completed, row.completedDate, row.scheduledDate, today);
+        return {
+          personId: trainee.id,
+          storeNumber: trainee.store.number,
+          person: trainee.name,
+          sectionTitle: SECTION_TITLES[trainee.language === "es" ? "es" : "en"][asSection(row.module.section)],
+          moduleName: row.module.name,
+          status: marked.status,
+          date: marked.date,
+          trainer: row.trainerLabel || "",
+          sortOrder: row.module.sortOrder,
+        };
+      });
+  });
+
+  const peopleLines = bundles.map((row) => {
+    const mark = personMarks(row);
+    const foundationIn = Boolean(row.foundationDone) && row.foundationDone >= window.start && row.foundationDone <= window.end;
+    const pathIn = Boolean(row.pathDone) && row.pathDone >= window.start && row.pathDone <= window.end;
+    return {
+      id: row.id,
+      storeNumber: row.storeNumber,
+      person: row.name,
+      statuses: mark.statuses,
+      date: mark.date,
+      foundationDone: row.foundationDone ? listDate(row.foundationDone) : "Not completed",
+      pathDone: row.pathDone ? listDate(row.pathDone) : row.paths.length ? "In progress" : "Needs a path",
+      daysToFoundation: row.foundationDone ? daysBetween(row.startDate, row.foundationDone) : null,
+      daysToPath: row.pathDone ? daysBetween(row.startDate, row.pathDone) : null,
+      foundationPercent: row.foundationPercent,
+      inTimeWindow: rangeIsAll || foundationIn || pathIn,
+      overdue: row.overdue,
+      completed: row.completedInRange,
+    };
+  });
+
   const needingPath: PathNeedRow[] = bundles
     .filter((row) => row.paths.length === 0)
     .map((row) => ({
@@ -475,6 +577,9 @@ export async function getReports(filters: {
     end: window.end,
     query: personText,
     personIds: personIds ? [...personIds] : null,
+    singlePerson: personIds?.size === 1,
+    statuses: statusFilter,
+    statusLabel: !statusFilter ? "All Statuses" : statusFilter.length === 0 ? "No Statuses" : statusFilter.join(", "),
     personLabel: !personIds
       ? personText || "All People"
       : personIds.size === 0
@@ -513,111 +618,149 @@ export async function getReports(filters: {
     needingPath,
     moduleRows,
     scheduleRows,
+    detailLines,
+    peopleLines,
   };
 }
 
 export type ReportData = Awaited<ReturnType<typeof getReports>>;
 
-function dash(value: number | null): string {
-  return value === null ? "" : String(value);
+function statusOk(selected: string[] | null, values: string[]) {
+  if (!selected) return true;
+  if (selected.length === 0) return false;
+  return values.some((value) => selected.includes(value));
+}
+
+export function statusOptions(kind: ReportKind, singlePerson: boolean): string[] {
+  if (kind === "development") return ["Has Work", "No Work"];
+  if (kind === "trainers") return ["Completed"];
+  if (kind === "overdue") return ["Overdue"];
+  if (kind === "modules" || kind === "schedule" || singlePerson) return ["Completed", "Not Completed", "Scheduled", "Overdue"];
+  return ["Completed", "In Progress", "Overdue", "Paused", "Needs a Path"];
+}
+
+function peopleRows(data: ReportData, predicate: (row: ReportData["peopleLines"][number]) => boolean) {
+  return data.peopleLines.filter((row) => predicate(row) && statusOk(data.statuses, row.statuses));
+}
+
+function moduleRowsFor(data: ReportData, personId?: string) {
+  return data.detailLines.filter((row) => (personId ? row.personId === personId : true) && statusOk(data.statuses, [row.status]));
 }
 
 export function reportCsv(kind: ReportKind, data: ReportData): { filename: string; csv: string } {
+  const onePerson = data.singlePerson ? data.peopleLines.find((row) => data.personIds?.includes(row.id)) : undefined;
   if (kind === "completion") {
+    if (onePerson) {
+      const rows = [
+        ["Section", "Module", "Status", "Date"],
+        ...moduleRowsFor(data, onePerson.id).map((row) => [row.sectionTitle, row.moduleName, row.status, row.date]),
+      ];
+      return { filename: "completion.csv", csv: toCsv(rows) };
+    }
     const rows = [
-      ["Store", "Trainees", "Average percent", "Completed", "In progress", "Overdue sessions"],
-      ...data.completion.map((row) => [
-        row.storeNumber,
-        String(row.trainees),
-        String(row.average),
-        String(row.completed),
-        String(row.inProgress),
-        String(row.overdueSessions),
-      ]),
-      [
-        data.completionTotal.storeNumber,
-        String(data.completionTotal.trainees),
-        String(data.completionTotal.average),
-        String(data.completionTotal.completed),
-        String(data.completionTotal.inProgress),
-        String(data.completionTotal.overdueSessions),
-      ],
+      ["Restaurant", "Person", "Status", "Date"],
+      ...peopleRows(data, () => true).map((row) => [row.storeNumber, row.person, row.statuses.join(", "), row.date]),
     ];
-    return { filename: "completion-by-store.csv", csv: toCsv(rows) };
+    return { filename: "completion.csv", csv: toCsv(rows) };
   }
   if (kind === "overdue") {
-    const rows = [
-      ["Group", "Store", "Trainer", "Overdue sessions"],
-      ...data.overdueByStore.map((row) => ["Store", row.storeNumber, "", String(row.count)]),
-      ["Store", data.completionTotal.storeNumber, "", String(data.overdueTotal)],
-      ...data.overdueByTrainer.map((row) => ["Trainer", row.storeNumber, row.label, String(row.count)]),
-      ["Trainer", data.completionTotal.storeNumber, "", String(data.overdueTotal)],
-    ];
+    if (onePerson) {
+      const rows = [
+        ["Section", "Module", "Status", "Scheduled Date", "Trainer"],
+        ...onePerson.overdue
+          .filter(() => statusOk(data.statuses, ["Overdue"]))
+          .map((row) => [row.sectionTitle, row.moduleName, "Overdue", listDate(row.date), row.trainerName]),
+      ];
+      return { filename: "overdue-sessions.csv", csv: toCsv(rows) };
+    }
+    const rows = [["Restaurant", "Person", "Module", "Status", "Scheduled Date", "Trainer"]];
+    for (const person of peopleRows(data, (row) => row.overdue.length > 0)) {
+      for (const session of person.overdue) {
+        if (!statusOk(data.statuses, ["Overdue"])) continue;
+        rows.push([person.storeNumber, person.person, session.moduleName, "Overdue", listDate(session.date), session.trainerName]);
+      }
+    }
     return { filename: "overdue-sessions.csv", csv: toCsv(rows) };
   }
   if (kind === "trainers") {
-    const rows = [
-      ["Store", "Trainer", "Sessions completed"],
-      ...data.trainerActivity.map((row) => [row.storeNumber, row.label, String(row.count)]),
-      [data.completionTotal.storeNumber, "", String(data.trainerActivityTotal)],
-    ];
+    if (onePerson) {
+      const rows = [
+        ["Section", "Module", "Trainer", "Status", "Date Completed"],
+        ...onePerson.completed
+          .filter(() => statusOk(data.statuses, ["Completed"]))
+          .map((row) => [row.sectionTitle, row.moduleName, row.trainerName, "Completed", listDate(row.date)]),
+      ];
+      return { filename: "trainer-activity.csv", csv: toCsv(rows) };
+    }
+    const rows = [["Restaurant", "Trainer", "Person", "Module", "Status", "Date Completed"]];
+    for (const person of data.peopleLines) {
+      if (!statusOk(data.statuses, ["Completed"])) continue;
+      for (const session of person.completed) {
+        rows.push([person.storeNumber, session.trainerName, person.person, session.moduleName, "Completed", listDate(session.date)]);
+      }
+    }
     return { filename: "trainer-activity.csv", csv: toCsv(rows) };
   }
   if (kind === "time") {
+    if (onePerson) {
+      const rows = [
+        ["Section", "Module", "Status", "Date"],
+        ...moduleRowsFor(data, onePerson.id).map((row) => [row.sectionTitle, row.moduleName, row.status, row.date]),
+      ];
+      return { filename: "time-to-complete.csv", csv: toCsv(rows) };
+    }
     const rows = [
-      ["Store", "Trainee", "Start date", "Foundation done", "Path done", "Days to Foundation", "Days to path"],
-      ...data.timeRows.map((row) => [
-        row.storeNumber,
-        row.traineeName,
-        row.startDate,
-        row.foundationDone,
-        row.pathDone,
-        dash(row.daysToFoundation),
-        dash(row.daysToPath),
-      ]),
+      ["Restaurant", "Person", "Status", "Foundation Done", "Path Done"],
+      ...peopleRows(data, (row) => row.inTimeWindow).map((row) => [row.storeNumber, row.person, row.statuses.join(", "), row.foundationDone, row.pathDone]),
     ];
     return { filename: "time-to-complete.csv", csv: toCsv(rows) };
   }
-  if (kind === "modules") {
+  if (kind === "modules" || kind === "schedule") {
+    const lines = moduleRowsFor(data, onePerson?.id).sort(
+      (a, b) => a.storeNumber.localeCompare(b.storeNumber) || a.person.localeCompare(b.person) || a.sortOrder - b.sortOrder,
+    );
+    if (onePerson) {
+      const headers = kind === "schedule" ? ["Section", "Module", "Status", "Date", "Trainer"] : ["Section", "Module", "Status", "Date"];
+      const rows = [
+        headers,
+        ...lines.map((row) =>
+          kind === "schedule"
+            ? [row.sectionTitle, row.moduleName, row.status, row.date, row.trainer]
+            : [row.sectionTitle, row.moduleName, row.status, row.date],
+        ),
+      ];
+      return { filename: kind === "schedule" ? "individual-training-schedule.csv" : "completion-by-module.csv", csv: toCsv(rows) };
+    }
+    const headers =
+      kind === "schedule"
+        ? ["Restaurant", "Person", "Section", "Module", "Status", "Date", "Trainer"]
+        : ["Restaurant", "Person", "Section", "Module", "Status", "Date"];
     const rows = [
-      ["Section", "Module", "Eligible", "Completed", "Not completed", "Percent", "Scheduled", "Overdue", "Completed names", "Not completed names"],
-      ...data.moduleRows.map((row) => [
-        row.sectionTitle,
-        row.name,
-        String(row.eligible),
-        String(row.completed),
-        String(row.notCompleted),
-        String(row.percent),
-        String(row.scheduled),
-        String(row.overdue),
-        row.completedNames.join("; "),
-        row.openNames.join("; "),
-      ]),
+      headers,
+      ...lines.map((row) =>
+        kind === "schedule"
+          ? [row.storeNumber, row.person, row.sectionTitle, row.moduleName, row.status, row.date, row.trainer]
+          : [row.storeNumber, row.person, row.sectionTitle, row.moduleName, row.status, row.date],
+      ),
     ];
-    return { filename: "completion-by-module.csv", csv: toCsv(rows) };
+    return { filename: kind === "schedule" ? "individual-training-schedule.csv" : "completion-by-module.csv", csv: toCsv(rows) };
   }
-  if (kind === "schedule") {
+  if (onePerson) {
     const rows = [
-      ["Restaurant", "Person", "Section", "Module", "Time", "Videos", "Credit", "Date", "Trainer", "Completed"],
-      ...data.scheduleRows.map((row) => [
-        row.storeNumber,
-        row.traineeName,
-        row.sectionTitle,
-        row.name,
-        row.timeLabel,
-        row.videos,
-        row.credit,
-        row.date,
-        row.trainer,
-        row.completed,
-      ]),
+      ["Section", "Module", "Status", "Date"],
+      ...moduleRowsFor(data, onePerson.id).map((row) => [row.sectionTitle, row.moduleName, row.status, row.date]),
     ];
-    return { filename: "individual-training-schedule.csv", csv: toCsv(rows) };
+    return { filename: "trainees-needing-a-path.csv", csv: toCsv(rows) };
   }
   const rows = [
-    ["Store", "Trainee", "Start date", "Foundation percent"],
-    ...data.needingPath.map((row) => [row.storeNumber, row.traineeName, row.startDate, String(row.foundationPercent)]),
-    [data.completionTotal.storeNumber, String(data.needingPath.length), "", ""],
+    ["Restaurant", "Person", "Status", "Foundation", "Date"],
+    ...peopleRows(data, (row) => row.statuses.includes("Needs a Path")).map((row) => [
+      row.storeNumber,
+      row.person,
+      "Needs a Path",
+      `${row.foundationPercent}%`,
+      row.date,
+    ]),
   ];
   return { filename: "trainees-needing-a-path.csv", csv: toCsv(rows) };
 }
@@ -643,6 +786,7 @@ export function reportHeading(kind: ReportKind, data: ReportData) {
   const filters = [`Person: ${data.personLabel}`, `Position: ${data.position || "All Positions"}`];
   if (kind !== "path") filters.splice(1, 0, `Path: ${data.pathLabel}`);
   if (kind !== "development") filters.push(`Modules: ${data.moduleLabel}`);
+  filters.push(`Status: ${data.statusLabel}`);
   filters.push(dateLine);
   return {
     title: REPORT_TITLES[kind],

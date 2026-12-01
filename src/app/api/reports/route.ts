@@ -23,6 +23,8 @@ export async function GET(request: Request) {
   const moduleFilter = url.searchParams.get("moduleFilter") === "1";
   const personFilter = url.searchParams.get("personFilter") === "1";
   const personIds = personFilter ? many(url.searchParams.getAll("person")) : null;
+  const statusFilter = url.searchParams.get("statusFilter") === "1";
+  const statuses = statusFilter ? many(url.searchParams.getAll("status")) : null;
   if (kind === "development") {
     if (!allows(who, "view_development")) {
       return Response.json({ error: "Not allowed." }, { status: 403 });
@@ -34,6 +36,7 @@ export async function GET(request: Request) {
       position: url.searchParams.get("position") ?? undefined,
       staffIds: personIds,
       includeEmpty: url.searchParams.get("rows") === "all",
+      statuses,
     });
     const format = downloadFormat(url.searchParams.get("format"));
     if (format === "pdf") {
@@ -53,6 +56,7 @@ export async function GET(request: Request) {
     path: url.searchParams.get("path") ?? undefined,
     position: url.searchParams.get("position") ?? undefined,
     personIds,
+    statuses,
     moduleSortOrders: moduleFilter
       ? many(url.searchParams.getAll("module"))
           .map((value) => Number(value))

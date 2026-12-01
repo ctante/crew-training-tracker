@@ -7,7 +7,7 @@ import { access, allows } from "@/lib/access";
 import { parseCsv } from "@/lib/csv";
 import { developmentCsv, getDevelopment, mondayOf, weekChoices } from "@/lib/development";
 import { many, one, storeLabel, todayIso } from "@/lib/format";
-import { REPORTS, getReports, reportCsv, reportHeading, type ReportKind } from "@/lib/reports";
+import { REPORTS, getReports, reportCsv, reportHeading, statusOptions, type ReportKind } from "@/lib/reports";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +47,8 @@ export default async function ReportsPage({
     : null;
   const personFilter = one(params.personFilter) === "1";
   const personIds = personFilter ? many(params.person) : null;
+  const statusFilter = one(params.statusFilter) === "1";
+  const statuses = statusFilter ? many(params.status) : null;
   const reports = REPORTS.filter((id) => id !== "development" || canDevelopment).map((id) => ({ id, label: LABELS[id] }));
 
   if (report === "development") {
@@ -64,6 +66,7 @@ export default async function ReportsPage({
       position: data.position,
       staffIds: personIds,
       includeEmpty: one(params.rows) === "all",
+      statuses,
     });
     const parsed = parseCsv(file.csv);
     const weeks = weekChoices(mondayOf(todayIso()), 1, 4);
@@ -84,6 +87,7 @@ export default async function ReportsPage({
           position: data.position,
           personIds,
           rows: one(params.rows) === "all" ? "all" : "",
+          statuses,
         })}
         filters={
           <ReportFilters
@@ -107,6 +111,8 @@ export default async function ReportsPage({
             week={data.weekStart}
             weeks={weeks}
             rows={one(params.rows) === "all" ? "all" : "work"}
+            statusOptions={statusOptions("development", (personIds?.length ?? 0) === 1)}
+            selectedStatuses={statuses}
             showDates={false}
             showModules={false}
             showPath={false}
@@ -130,6 +136,7 @@ export default async function ReportsPage({
     position: one(params.position),
     moduleSortOrders,
     personIds,
+    statuses,
   });
   const file = reportCsv(report, data);
   const parsed = parseCsv(file.csv);
@@ -154,6 +161,7 @@ export default async function ReportsPage({
         position: data.position,
         personIds: data.personIds,
         moduleSortOrders: data.moduleSortOrders,
+        statuses: data.statuses,
       })}
       filters={
         <ReportFilters
@@ -177,6 +185,8 @@ export default async function ReportsPage({
           week=""
           weeks={[]}
           rows="work"
+          statusOptions={statusOptions(report, data.singlePerson)}
+          selectedStatuses={data.statuses}
           showDates={dated}
           showModules
           showPath={report !== "path"}
@@ -255,7 +265,7 @@ function ResultTable({ headers, rows }: { headers: string[]; rows: string[][] })
             rows.map((row, index) => (
               <tr key={`${row.join("-")}-${index}`} className="border-t border-line/70">
                 {row.map((cell, cellIndex) => (
-                  <td key={cellIndex} className="px-3 py-3 align-top">
+                  <td key={cellIndex} className="whitespace-normal px-3 py-3 align-top [overflow-wrap:normal] [word-break:normal]">
                     {cell}
                   </td>
                 ))}
@@ -292,6 +302,7 @@ function downloadQuery(input: {
   personIds?: string[] | null;
   moduleSortOrders?: number[] | null;
   rows?: string;
+  statuses?: string[] | null;
 }) {
   const csv = new URLSearchParams();
   csv.set("report", input.report);
@@ -315,5 +326,9 @@ function downloadQuery(input: {
     input.moduleSortOrders.forEach((order) => csv.append("module", String(order)));
   }
   if (input.rows) csv.set("rows", input.rows);
+  if (input.statuses) {
+    csv.set("statusFilter", "1");
+    input.statuses.forEach((status) => csv.append("status", status));
+  }
   return csv.toString();
 }
