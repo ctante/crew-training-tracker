@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { copyDevelopmentAction, importDevelopmentAction } from "@/app/actions";
 import { DevelopmentBoard } from "@/components/development-board";
+import { DownloadChoices } from "@/components/download-choices";
 import { PrintButton } from "@/components/print-button";
 import { Flash, PageHeader, fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { getDevelopment } from "@/lib/development";
@@ -44,9 +45,10 @@ export default async function DevelopmentPage({
         actions={
           <div className="flex flex-wrap gap-2 print:hidden">
             <PrintButton />
-            <a className={ghostButton} href={`/api/development?${csv.toString()}`}>
-              Download CSV
-            </a>
+            <DownloadChoices
+              csvHref={`/api/development?${csv.toString()}`}
+              pdfHref={`/api/development?${new URLSearchParams([...csv.entries(), ["format", "pdf"]]).toString()}`}
+            />
           </div>
         }
       />

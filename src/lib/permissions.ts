@@ -43,8 +43,8 @@ export const PERMISSIONS = [
   },
   {
     key: "export",
-    label: "Export CSV",
-    detail: "Download trainee and report spreadsheets.",
+    label: "Export Reports",
+    detail: "Download trainee and report files as CSV or PDF.",
     group: "Reports",
     adminGrant: false,
   },

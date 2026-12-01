@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addSecondPathAction, changeLanguageAction, deleteTraineeAction, setTraineePathAction, updateTraineeAction } from "@/app/actions";
 import { TraineeEditor } from "@/components/trainee-editor";
+import { DownloadChoices } from "@/components/download-choices";
 import { Flag, Flash, PageHeader, ProgressBar, fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { SECTION_TITLES, languageName } from "@/lib/constants";
 import { access, allows } from "@/lib/access";
@@ -55,9 +56,7 @@ export default async function TraineePage({
         description={`${trainee.pathLabel} · ${languageName(trainee.language)} · started ${trainee.startDate}`}
         actions={
           canExport ? (
-            <a href={`/api/export/${trainee.id}`} className={ghostButton}>
-              Export ITS
-            </a>
+            <DownloadChoices csvHref={`/api/export/${trainee.id}`} pdfHref={`/api/export/${trainee.id}?format=pdf`} />
           ) : null
         }
       />

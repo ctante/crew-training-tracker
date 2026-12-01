@@ -13,12 +13,29 @@ import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, override
 import { changeOwnerPassword } from "../src/lib/owner";
 import { matchUserLogin, resetAppUserPassword, saveAppUser } from "../src/lib/users";
 import { loadModuleSeeds } from "../src/lib/module-csv";
+import { renderReportPdf } from "../src/lib/pdf-report";
 import { inferPathChoice, summarize, trainingPaths } from "../src/lib/progress";
 import { parseDevelopmentReport } from "../src/lib/roster/parse";
 import { csvDevelopmentReportSource } from "../src/lib/roster/source";
 
 async function main() {
   assert.equal(mapJobTitle("PRIMARY MAIN. PERSON"), "Crew Person");
+  const samplePdf = Buffer.from(
+    renderReportPdf({
+      title: "Completion",
+      restaurants: "05207, 07276",
+      filters: ["Dates: Current Snapshot"],
+      headers: ["Store", "Trainees", "Completed"],
+      rows: Array.from({ length: 80 }, (_, index) => [`05${String(index).padStart(3, "0")}`, "4", "1"]),
+    }),
+  );
+  const sampleText = samplePdf.toString("latin1");
+  assert.ok(sampleText.startsWith("%PDF-1.4"));
+  assert.ok(sampleText.includes("(Completion)"));
+  assert.ok(sampleText.includes("05207, 07276"));
+  assert.ok(sampleText.includes("(Individual Training System)"));
+  assert.ok(sampleText.includes("(Page 1 of "));
+  assert.ok(sampleText.includes("(Page 2 of "));
   assert.equal(onActiveRoster({ employeeId: null, employee: null }), true);
   assert.equal(onActiveRoster({ employeeId: "e", employee: { active: true } }), true);
   assert.equal(onActiveRoster({ employeeId: "e", employee: { active: false } }), false);

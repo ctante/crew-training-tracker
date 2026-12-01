@@ -1,5 +1,5 @@
-import { developmentCsv } from "@/lib/development";
-import { csvResponse } from "@/lib/csv-response";
+import { developmentCsv, developmentPdf } from "@/lib/development";
+import { downloadFormat, fileResponse } from "@/lib/download-response";
 
 export const dynamic = "force-dynamic";
 
@@ -10,5 +10,10 @@ export async function GET(request: Request) {
     store: url.searchParams.get("store") ?? undefined,
     position: url.searchParams.get("position") ?? undefined,
   });
-  return csvResponse(file.filename, file.csv);
+  const format = downloadFormat(url.searchParams.get("format"));
+  if (format === "pdf") {
+    const pdf = developmentPdf(file);
+    return fileResponse(pdf.filename, pdf.bytes, "pdf");
+  }
+  return fileResponse(file.filename, file.csv, "csv");
 }
