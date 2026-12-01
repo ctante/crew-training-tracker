@@ -28,6 +28,8 @@ export type SignOffPerson = {
   key: string;
   traineeId: string | null;
   employeeId: string | null;
+  storeId: string;
+  storeNumber: string;
   name: string;
   position: string;
   path: TrainingPath | null;
