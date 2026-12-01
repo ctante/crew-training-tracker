@@ -3,7 +3,7 @@ import { access, allows, canSeeManyStores, visibleStoreNumbers } from "./access"
 import { toCsv } from "./csv";
 import { SECTION_TITLES, type SectionId } from "./constants";
 import { prisma } from "./db";
-import { visibleLinkedWhere } from "./employees";
+import { onActiveRoster, visibleLinkedWhere } from "./employees";
 import { daysBetween, selectReportStores, sessionWindow, todayIso } from "./format";
 import { activeTrainingPaths, summarize, type TrainingPath } from "./progress";
 
@@ -70,6 +70,7 @@ type TraineeBundle = {
   storeNumber: string;
   paths: TrainingPath[];
   scheduleComplete: boolean;
+  rosterActive: boolean;
   percent: number;
   foundationDone: string;
   foundationPercent: number;
@@ -120,7 +121,7 @@ export async function getReports(filters: {
   });
   const trainees = await prisma.trainee.findMany({
     where: { store: { number: { in: selected } }, ...visibleLinkedWhere(Boolean(filters.showInactive)) },
-    include: { store: true, modules: { include: { module: true } } },
+    include: { store: true, employee: { select: { active: true } }, modules: { include: { module: true } } },
     orderBy: [{ store: { number: "asc" } }, { name: "asc" }],
   });
   const bundles: TraineeBundle[] = trainees.map((trainee) => {
@@ -150,6 +151,7 @@ export async function getReports(filters: {
     const foundationDone =
       foundation.total > 0 && foundation.completed === foundation.total ? foundationDates.at(-1) ?? "" : "";
     const scheduleComplete = paths.length > 0 && progress.total > 0 && progress.completed === progress.total;
+    const rosterActive = onActiveRoster(trainee);
     const pathDone = trainee.firstPathCompletedOn || (scheduleComplete ? progress.lastCompletedDate ?? "" : "");
     const onPath = (section: SectionId) => sectionOnPath(section, paths);
     return {
@@ -164,6 +166,7 @@ export async function getReports(filters: {
       storeNumber: trainee.store.number,
       paths,
       scheduleComplete,
+      rosterActive,
       percent: progress.percent,
       foundationDone,
       foundationPercent: foundation.percent,
@@ -193,13 +196,14 @@ export async function getReports(filters: {
   const completion: CompletionRow[] = selected.map((storeNumber) => {
     const people = bundles.filter((row) => row.storeNumber === storeNumber);
     const overdueSessions = people.reduce((sum, row) => sum + row.overdue.length, 0);
-    const completed = people.filter((row) => row.scheduleComplete).length;
+    const completed = people.filter((row) => row.scheduleComplete && row.rosterActive).length;
+    const inactiveCompleted = people.filter((row) => row.scheduleComplete && !row.rosterActive).length;
     return {
       storeNumber,
       trainees: people.length,
       average: people.length ? Math.round(people.reduce((sum, row) => sum + row.percent, 0) / people.length) : 0,
       completed,
-      inProgress: people.length - completed,
+      inProgress: people.length - completed - inactiveCompleted,
       overdueSessions,
     };
   });

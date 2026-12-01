@@ -60,6 +60,7 @@ export type TraineeSummary = {
   firstPathCompletedOn: string | null;
   pathLabel: string;
   scheduleComplete: boolean;
+  rosterActive: boolean;
   firstPathComplete: boolean;
   startDate: string;
   status: string;
@@ -112,6 +113,7 @@ export type TraineeDetail = {
   firstPathCompletedOn: string | null;
   pathLabel: string;
   scheduleComplete: boolean;
+  rosterActive: boolean;
   firstPathComplete: boolean;
   startDate: string;
   status: string;
