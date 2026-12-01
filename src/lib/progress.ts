@@ -64,6 +64,14 @@ export function trainingPaths(
   return paths;
 }
 
+export function activeTrainingPaths(
+  first: string | null | undefined,
+  second?: string | null,
+): TrainingPath[] {
+  const current = parseTrainingPath(second) ?? parseTrainingPath(first);
+  return current ? [current] : [];
+}
+
 export function otherPath(path: TrainingPath): TrainingPath {
   return path === "SERVICE" ? "PRODUCTION" : "SERVICE";
 }

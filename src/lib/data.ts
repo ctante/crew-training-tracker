@@ -15,7 +15,7 @@ import {
 import { SECTIONS, blockStart, canonicalTrainerPosition, compareTrainers, moduleKind, type SectionId } from "./constants";
 import { parseCsv, toCsv } from "./csv";
 import { prisma } from "./db";
-import { linkEmployees, linkedPosition, visibleLinkedWhere } from "./employees";
+import { linkEmployees, linkedPosition, mapJobTitle, rosterPositionForName, visibleLinkedWhere } from "./employees";
 import { hashPassword, verifyPassword } from "./passwords";
 import { matchSharedStorePassword, upsertSharedStoreUser } from "./users";
 import { safeEqual } from "./session";
@@ -33,6 +33,7 @@ import {
 import {
   hasProgressMark,
   inferPathChoice,
+  activeTrainingPaths,
   onTrainingPaths,
   otherPath,
   parseTrainingPath,
@@ -46,7 +47,7 @@ import type { DevelopmentReportSource, RosterEntry } from "./roster/source";
 import { parseDevelopmentReport } from "./roster/parse";
 import { moduleNeedsReview } from "./module-csv";
 import { spanishNeedsTranslation, spanishTextUpdate, translateToSpanish, type ModuleText } from "./translate";
-import { sectionTitle, type EditorModule, type ModuleTemplate, type ScheduleSession, type ScheduledSessionRow, type StaffMember, type StoreOption, type TraineeDetail, type TraineeSummary, type TrainerOption } from "./types";
+import { sectionTitle, type EditorModule, type ModuleTemplate, type PathEnrollment, type ScheduleSession, type ScheduledSessionRow, type SignOffPerson, type StaffMember, type StoreOption, type TraineeDetail, type TraineeSummary, type TrainerOption } from "./types";
 
 const ITS_HEADER = ["Module", "Time", "Videos", "Credit", "Date", "Trainer", "Completed"];
 const BULK_HEADER = [
@@ -83,6 +84,7 @@ type TraineeRecord = {
   isSample: boolean;
   store: { id: string; number: string; name: string };
   employee?: { position: string } | null;
+  enrollments: { path: string; startedOn: string; completedOn: string | null }[];
   modules: {
     id: string;
     scheduledDate: string | null;
@@ -115,8 +117,13 @@ type TraineeRecord = {
 const traineeInclude = {
   store: true,
   employee: { select: { position: true } },
+  enrollments: true,
   modules: { include: { module: true, trainer: { include: { employee: { select: { position: true } } } } } },
 } as const;
+
+function pathName(path: TrainingPath) {
+  return path === "SERVICE" ? "Service" : "Production";
+}
 
 function asSection(value: string): SectionId {
   if (value === "ORIENTATION" || value === "SERVICE" || value === "PRODUCTION") return value;
@@ -146,7 +153,7 @@ function traineePath(trainee: { path: string | null }): TrainingPath | null {
 }
 
 function heldPaths(trainee: { path: string | null; secondPath?: string | null }): TrainingPath[] {
-  return trainingPaths(trainee.path, trainee.secondPath);
+  return activeTrainingPaths(trainee.path, trainee.secondPath);
 }
 
 function rowIsVisible(
@@ -197,6 +204,50 @@ function toSummary(trainee: TraineeRecord, today: string): TraineeSummary {
     isSample: trainee.isSample,
     progress,
   };
+}
+
+function pathEnrollments(trainee: TraineeRecord, today: string): PathEnrollment[] {
+  const first = traineePath(trainee);
+  if (!first) return [];
+  const modules = snaps(trainee);
+  const second = parseTrainingPath(trainee.secondPath);
+  const stored = new Map((trainee.enrollments ?? []).map((row) => [row.path, row]));
+  const firstProgress = summarize(modules, {
+    startDate: trainee.startDate,
+    status: trainee.status,
+    today,
+    paths: [first],
+  });
+  const firstComplete = firstProgress.total > 0 && firstProgress.completed === firstProgress.total;
+  const rows: PathEnrollment[] = [
+    {
+      path: first,
+      label: `${pathName(first)} Path`,
+      startedOn: stored.get(first)?.startedOn ?? trainee.startDate,
+      completedOn: stored.get(first)?.completedOn ?? trainee.firstPathCompletedOn,
+      complete: firstComplete,
+      history: Boolean(second),
+      progress: firstProgress,
+    },
+  ];
+  if (!second) return rows;
+  const secondModules = modules.filter((module) => module.section === second);
+  const secondProgress = summarize(secondModules, {
+    startDate: stored.get(second)?.startedOn ?? trainee.firstPathCompletedOn ?? trainee.startDate,
+    status: trainee.status,
+    today,
+    paths: [second],
+  });
+  rows.push({
+    path: second,
+    label: `${pathName(second)} Path`,
+    startedOn: stored.get(second)?.startedOn ?? trainee.firstPathCompletedOn ?? trainee.startDate,
+    completedOn: stored.get(second)?.completedOn ?? null,
+    complete: secondProgress.total > 0 && secondProgress.completed === secondProgress.total,
+    history: false,
+    progress: secondProgress,
+  });
+  return rows;
 }
 
 function trainerValue(row: { trainerId: string | null; trainerLabel: string }): string {
@@ -280,6 +331,27 @@ async function syncStatus(traineeId: string) {
     await prisma.trainee.update({ where: { id: traineeId }, data: { firstPathCompletedOn: firstDoneOn } });
   } else if (!firstDone && !trainee.secondPath && trainee.firstPathCompletedOn) {
     await prisma.trainee.update({ where: { id: traineeId }, data: { firstPathCompletedOn: null } });
+  }
+  if (first) {
+    await saveEnrollment(traineeId, first, trainee.startDate, firstDone ? (firstDoneOn ?? trainee.firstPathCompletedOn) : null);
+  }
+  const second = parseTrainingPath(trainee.secondPath);
+  if (second) {
+    const secondRows = trainee.modules.filter(
+      (row) => row.module.language === trainee.language && !row.module.archived && row.module.section === second,
+    );
+    const secondDone = secondRows.length > 0 && secondRows.every((row) => row.completed);
+    const secondDoneOn = secondRows
+      .map((row) => row.completedDate)
+      .filter((date): date is string => Boolean(date))
+      .sort()
+      .at(-1);
+    await saveEnrollment(
+      traineeId,
+      second,
+      trainee.firstPathCompletedOn || firstDoneOn || trainee.startDate,
+      secondDone && secondDoneOn ? secondDoneOn : null,
+    );
   }
   const visible = rowsForPaths(trainee, paths);
   if (visible.length === 0) return;
@@ -380,6 +452,7 @@ export async function getDashboard(filters: {
     rows,
     locked: !canSeeManyStores(who),
     canManageTrainees: allows(who, "trainees_edit"),
+    canPaths: allows(who, "paths"),
   };
 }
 
@@ -425,6 +498,7 @@ export async function getTrainee(id: string, scope?: Access, showInactive = fals
     .sort(compareTrainers);
   return {
     ...toSummary(record, today),
+    enrollments: pathEnrollments(record, today),
     trainers: options,
     modules: toEditor(record),
     stores: stores.map((store) => ({ id: store.id, number: store.number, name: store.name })),
@@ -434,14 +508,15 @@ export async function getTrainee(id: string, scope?: Access, showInactive = fals
 export async function createTrainee(input: {
   name: string;
   storeId: string;
-  startDate: string;
+  startDate?: string;
   language: string;
-  position: string;
+  position?: string;
   path: string;
 }) {
   const name = input.name.trim();
   if (name.length < 2) throw new Error("Enter the trainee name.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate)) throw new Error("Choose a start date.");
+  const startDate = (input.startDate ?? "").trim() || todayIso();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)) throw new Error("Choose a start date.");
   const language = input.language === "es" ? "es" : input.language === "en" ? "en" : "";
   if (!language) throw new Error("Choose English or Spanish.");
   const path = parseTrainingPath(input.path);
@@ -455,17 +530,21 @@ export async function createTrainee(input: {
     orderBy: { sortOrder: "asc" },
   });
   if (modules.length === 0) throw new Error("The training path is missing modules.");
+  const roster = await rosterPositionForName(store.id, name);
+  const position = (roster?.position || (input.position ?? "").trim()).slice(0, 80);
   const trainee = await prisma.trainee.create({
     data: {
       name,
       storeId: store.id,
-      startDate: input.startDate,
+      startDate,
       language,
       path,
-      position: input.position.trim(),
+      position,
+      employeeId: roster?.employeeId,
       status: "ACTIVE",
       isSample: false,
       modules: { create: modules.map((module) => ({ moduleId: module.id })) },
+      enrollments: { create: { path, startedOn: startDate } },
     },
   });
   await linkEmployees();
@@ -552,6 +631,10 @@ export async function setTraineePath(id: string, path: string) {
   assertPermission(await access(), "paths");
   await ownsStore(current.storeId);
   await prisma.trainee.update({ where: { id }, data: { path: parsed } });
+  if (!current.secondPath) {
+    await prisma.traineePath.deleteMany({ where: { traineeId: id, NOT: { path: parsed } } });
+    await saveEnrollment(id, parsed, current.startDate, current.path === parsed ? current.firstPathCompletedOn : null);
+  }
   await syncStatus(id);
 }
 
@@ -578,11 +661,46 @@ export async function addSecondPath(id: string) {
       .sort()
       .at(-1) ||
     todayIso();
+  const nextPath = otherPath(first);
+  await ensurePathModules(id, trainee.language);
   await prisma.trainee.update({
     where: { id },
-    data: { secondPath: otherPath(first), firstPathCompletedOn: doneOn, status: "ACTIVE" },
+    data: { secondPath: nextPath, firstPathCompletedOn: doneOn, status: "ACTIVE" },
   });
+  await saveEnrollment(id, first, trainee.startDate, doneOn);
+  await saveEnrollment(id, nextPath, doneOn, null);
   await syncStatus(id);
+}
+
+async function ensurePathModules(traineeId: string, language: string) {
+  const modules = await prisma.module.findMany({
+    where: { language, archived: false },
+    select: { id: true },
+  });
+  const existing = new Set(
+    (await prisma.traineeModule.findMany({ where: { traineeId }, select: { moduleId: true } })).map((row) => row.moduleId),
+  );
+  const missing = modules.filter((module) => !existing.has(module.id));
+  if (missing.length === 0) return;
+  await prisma.traineeModule.createMany({
+    data: missing.map((module) => ({ traineeId, moduleId: module.id })),
+  });
+}
+
+async function saveEnrollment(traineeId: string, path: TrainingPath, startedOn: string, completedOn: string | null) {
+  const existing = await prisma.traineePath.findUnique({
+    where: { traineeId_path: { traineeId, path } },
+  });
+  if (!existing) {
+    await prisma.traineePath.create({
+      data: { traineeId, path, startedOn, completedOn },
+    });
+    return;
+  }
+  await prisma.traineePath.update({
+    where: { id: existing.id },
+    data: { startedOn: existing.startedOn || startedOn, completedOn },
+  });
 }
 
 export async function deleteTrainee(id: string, scope?: Access) {
@@ -696,6 +814,240 @@ export async function updateProgress(
     },
   });
   await syncStatus(row.traineeId);
+}
+
+export async function listSignOffModules() {
+  assertPermission(await access(), "sign_off");
+  return prisma.module.findMany({
+    where: { archived: false },
+    orderBy: { sortOrder: "asc" },
+    select: { id: true, language: true, section: true, name: true, sortOrder: true },
+  });
+}
+
+export async function getSignOffRoster(storeId: string) {
+  const who = await access();
+  assertPermission(who, "sign_off");
+  const allStores = storeId === "all";
+  if (!allStores) await ownsStore(storeId, who);
+  const storeScope = allStores ? storeIdWhere(who) : undefined;
+  const storeFilter = allStores ? (storeScope ? { store: storeScope } : {}) : { storeId };
+  const [employees, trainees] = await Promise.all([
+    prisma.employee.findMany({
+      where: { active: true, ...storeFilter },
+      include: { store: { select: { id: true, number: true } } },
+      orderBy: [{ store: { number: "asc" } }, { name: "asc" }],
+    }),
+    prisma.trainee.findMany({
+      where: { ...storeFilter, ...visibleLinkedWhere(false) },
+      include: { employee: { select: { position: true } }, store: { select: { id: true, number: true } } },
+      orderBy: [{ store: { number: "asc" } }, { name: "asc" }],
+    }),
+  ]);
+  const linkedEmployees = new Set(trainees.flatMap((trainee) => (trainee.employeeId ? [trainee.employeeId] : [])));
+  const people: SignOffPerson[] = [
+    ...trainees.map((trainee) => ({
+      key: `trainee:${trainee.id}`,
+      traineeId: trainee.id,
+      employeeId: trainee.employeeId,
+      storeId: trainee.storeId,
+      storeNumber: trainee.store.number,
+      name: trainee.name,
+      position: linkedPosition(trainee) || mapJobTitle(trainee.position),
+      path: parseTrainingPath(trainee.path),
+      trainee: true,
+    })),
+    ...employees
+      .filter((employee) => !linkedEmployees.has(employee.id))
+      .map((employee) => ({
+        key: `employee:${employee.id}`,
+        traineeId: null,
+        employeeId: employee.id,
+        storeId: employee.storeId,
+        storeNumber: employee.store.number,
+        name: employee.name,
+        position: mapJobTitle(employee.position),
+        path: null,
+        trainee: false,
+      })),
+  ].sort(
+    (left, right) =>
+      left.storeNumber.localeCompare(right.storeNumber) || left.name.localeCompare(right.name, "en", { sensitivity: "base" }),
+  );
+  return { people };
+}
+
+function chosenPaths(values: string[]): TrainingPath[] {
+  const paths: TrainingPath[] = [];
+  for (const value of values) {
+    const path = parseTrainingPath(value);
+    if (path && !paths.includes(path)) paths.push(path);
+  }
+  return paths;
+}
+
+export async function bulkSignOff(input: {
+  people: { traineeId: string | null; employeeId: string | null }[];
+  mode: "path" | "modules";
+  paths: string[];
+  moduleIds: string[];
+  completedDate: string;
+}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.completedDate)) throw new Error("Choose a sign-off date.");
+  if (input.mode !== "path" && input.mode !== "modules") throw new Error("Choose a complete path or individual modules.");
+  const who = await access();
+  assertPermission(who, "sign_off");
+  const chosen = [...new Map(input.people.map((person) => [person.traineeId || person.employeeId || "", person])).values()].filter(
+    (person) => person.traineeId || person.employeeId,
+  );
+  if (chosen.length === 0) throw new Error("Choose at least one person.");
+  const catalog = await prisma.module.findMany({ where: { archived: false }, orderBy: { sortOrder: "asc" } });
+  const byId = new Map(catalog.map((module) => [module.id, module]));
+  const picked = input.moduleIds.flatMap((id) => {
+    const module = byId.get(id);
+    return module ? [module] : [];
+  });
+  const explicitPaths = chosenPaths(input.paths);
+  const paths =
+    input.mode === "path"
+      ? explicitPaths
+      : chosenPaths(picked.map((module) => module.section));
+  if (input.mode === "path" && paths.length === 0) throw new Error("Choose Service, Production, or both.");
+  if (input.mode === "modules" && picked.length === 0) throw new Error("Choose at least one module.");
+  const pathSections = new Set<string>(paths.length ? ["ORIENTATION", "FOUNDATION", ...paths] : []);
+  const scopeModules = (language: string) =>
+    input.mode === "path"
+      ? catalog.filter((module) => module.language === language && pathSections.has(asSection(module.section)))
+      : catalog.filter(
+          (module) =>
+            module.language === language &&
+            picked.some((item) => item.sortOrder === module.sortOrder && item.section === module.section),
+        );
+  let signed = 0;
+  let skipped = 0;
+  let created = 0;
+  for (const person of chosen) {
+    const traineeId = await traineeForSignOff({
+      person,
+      paths,
+      startDate: input.completedDate,
+      catalog,
+      onCreate: () => {
+        created += 1;
+      },
+    });
+    await enrollSelectedPaths(traineeId, paths, input.completedDate);
+    const trainee = await prisma.trainee.findUniqueOrThrow({ where: { id: traineeId } });
+    const targets = scopeModules(trainee.language === "es" ? "es" : "en");
+    const existing = await prisma.traineeModule.findMany({
+      where: { traineeId, moduleId: { in: targets.map((module) => module.id) } },
+    });
+    const rows = new Map(existing.map((row) => [row.moduleId, row]));
+    const missing = targets.filter((module) => !rows.has(module.id));
+    if (missing.length) {
+      await prisma.traineeModule.createMany({
+        data: missing.map((module) => ({ traineeId, moduleId: module.id })),
+      });
+      const added = await prisma.traineeModule.findMany({
+        where: { traineeId, moduleId: { in: missing.map((module) => module.id) } },
+      });
+      for (const row of added) rows.set(row.moduleId, row);
+    }
+    for (const module of targets) {
+      const row = rows.get(module.id);
+      if (!row) continue;
+      if (row.completed) {
+        skipped += 1;
+        continue;
+      }
+      await prisma.traineeModule.update({
+        where: { id: row.id },
+        data: {
+          completed: true,
+          completedDate: input.completedDate,
+          trainerId: null,
+          trainerLabel: "",
+        },
+      });
+      signed += 1;
+    }
+    await syncStatus(traineeId);
+  }
+  const previewLanguage = "en";
+  return {
+    signed,
+    skipped,
+    created,
+    people: chosen.length,
+    modules: scopeModules(previewLanguage).length,
+  };
+}
+
+async function enrollSelectedPaths(traineeId: string, paths: TrainingPath[], startedOn: string) {
+  for (const next of paths) {
+    const trainee = await prisma.trainee.findUniqueOrThrow({ where: { id: traineeId } });
+    const current = parseTrainingPath(trainee.path);
+    const extra = parseTrainingPath(trainee.secondPath);
+    if (current !== next && extra !== next) {
+      if (!current) {
+        await prisma.trainee.update({ where: { id: traineeId }, data: { path: next } });
+      } else if (!extra) {
+        await prisma.trainee.update({ where: { id: traineeId }, data: { secondPath: next, status: "ACTIVE" } });
+      }
+    }
+    const enrollment = await prisma.traineePath.findUnique({
+      where: { traineeId_path: { traineeId, path: next } },
+    });
+    if (!enrollment) await saveEnrollment(traineeId, next, trainee.startDate || startedOn, null);
+  }
+}
+
+async function traineeForSignOff(input: {
+  person: { traineeId: string | null; employeeId: string | null };
+  paths: TrainingPath[];
+  startDate: string;
+  catalog: { id: string; language: string; archived: boolean }[];
+  onCreate: () => void;
+}) {
+  if (input.person.traineeId) {
+    const trainee = await prisma.trainee.findUnique({ where: { id: input.person.traineeId } });
+    if (!trainee) throw new Error("That trainee is not on the roster.");
+    await ownsStore(trainee.storeId);
+    return trainee.id;
+  }
+  const employee = await prisma.employee.findFirst({
+    where: { id: input.person.employeeId ?? "", active: true },
+  });
+  if (!employee) throw new Error("That person is not on the roster.");
+  await ownsStore(employee.storeId);
+  const linked = await prisma.trainee.findFirst({ where: { storeId: employee.storeId, employeeId: employee.id } });
+  if (linked) return linked.id;
+  const primary = input.paths[0] ?? "SERVICE";
+  const secondary = input.paths.find((path) => path !== primary) ?? null;
+  const modules = input.catalog.filter((module) => module.language === "en" && !module.archived);
+  const trainee = await prisma.trainee.create({
+    data: {
+      name: employee.name,
+      storeId: employee.storeId,
+      startDate: input.startDate,
+      language: "en",
+      path: primary,
+      secondPath: secondary,
+      position: mapJobTitle(employee.position).slice(0, 80),
+      status: "ACTIVE",
+      isSample: false,
+      employeeId: employee.id,
+      modules: { create: modules.map((module) => ({ moduleId: module.id })) },
+      enrollments: {
+        create: [primary, secondary].filter((path): path is TrainingPath => Boolean(path)).map((path) => ({
+          path,
+          startedOn: input.startDate,
+        })),
+      },
+    },
+  });
+  input.onCreate();
+  return trainee.id;
 }
 
 function matchesTraineeName(name: string, query?: string) {
@@ -1572,6 +1924,7 @@ export async function exportAllCsv() {
   for (const trainee of trainees as TraineeRecord[]) {
     const modules = [...trainee.modules].sort((a, b) => a.module.sortOrder - b.module.sortOrder);
     for (const row of modules) {
+      if (!rowIsVisible(trainee, row.module)) continue;
       rows.push([
         trainee.store.number,
         trainee.store.name,
@@ -2031,6 +2384,16 @@ export async function commitImport(csv: string, single: SingleContext | null) {
           const productionRows = rows.filter((row) => row.module.section === "PRODUCTION" && hasProgressMark(row)).length;
           path = inferPathChoice(serviceRows, productionRows);
           if (path) await tx.trainee.update({ where: { id: trainee.id }, data: { path } });
+        }
+        if (path) {
+          const enrollment = await tx.traineePath.findUnique({
+            where: { traineeId_path: { traineeId: trainee.id, path } },
+          });
+          if (!enrollment) {
+            await tx.traineePath.create({
+              data: { traineeId: trainee.id, path, startedOn: first.startDate },
+            });
+          }
         }
         const visible = rows.filter((row) => rowIsVisible({ ...trainee, path }, row.module));
         const allDone = Boolean(path) && visible.length > 0 && visible.every((row) => row.completed);

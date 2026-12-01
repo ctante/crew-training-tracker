@@ -8,7 +8,7 @@ import { access, allows } from "@/lib/access";
 import { getTrainee } from "@/lib/data";
 import { positionChoices } from "@/lib/employees";
 import { PositionSelect } from "@/components/position-select";
-import { formatMinutes, one, storeLabel, todayIso } from "@/lib/format";
+import { formatLongDate, formatMinutes, one, storeLabel, todayIso } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +43,7 @@ export default async function TraineePage({
       : saved === "path"
         ? "Path saved. This schedule shows Foundation plus that section."
         : saved === "second"
-          ? "The second path is on this schedule."
+          ? "The other path has its own modules. The finished path stays on this profile."
           : saved === "language"
             ? "The language was switched. Step progress stayed on the same numbers."
             : "";
@@ -53,7 +53,7 @@ export default async function TraineePage({
       <PageHeader
         kicker={`${storeLabel(trainee.storeNumber)} · ${trainee.name}`}
         title="Individual Training Schedule (ITS)"
-        description={`${trainee.pathLabel} · ${languageName(trainee.language)} · started ${trainee.startDate}${trainee.firstPathCompletedOn ? ` · first path finished ${trainee.firstPathCompletedOn}` : ""}`}
+        description={`${trainee.pathLabel} · ${languageName(trainee.language)} · started ${trainee.startDate}`}
         actions={
           canExport ? (
             <a href={`/api/export/${trainee.id}`} className={ghostButton}>
@@ -88,7 +88,7 @@ export default async function TraineePage({
             </button>
           </div>
         </form>
-      ) : canPaths ? (
+      ) : canPaths && !trainee.secondPath ? (
         <form action={setTraineePathAction} className="mb-4 flex flex-wrap items-end gap-3">
           <input type="hidden" name="id" value={trainee.id} />
           <label className="text-sm font-semibold">
@@ -104,17 +104,18 @@ export default async function TraineePage({
         </form>
       ) : null}
 
-      {canPaths && trainee.firstPathComplete && !trainee.secondPath ? (
+      {canPaths && trainee.firstPathComplete && !trainee.secondPath && trainee.path ? (
         <form action={addSecondPathAction} className="mb-4 rounded-3xl border border-line bg-card p-4">
           <input type="hidden" name="id" value={trainee.id} />
-          <p className="font-semibold">Add second path</p>
+          <h2 className="font-display text-2xl">Start {trainee.path === "SERVICE" ? "Production" : "Service"} Path</h2>
           <p className="mt-1 text-sm text-ink/70">
-            Foundation and {trainee.path === "SERVICE" ? "Service" : "Production"} are done
-            {trainee.firstPathCompletedOn ? ` as of ${trainee.firstPathCompletedOn}` : ""}. Add{" "}
-            {trainee.path === "SERVICE" ? "Production" : "Service"} and this schedule goes back to in progress.
+            {trainee.path === "SERVICE" ? "Service" : "Production"} is complete
+            {trainee.firstPathCompletedOn ? ` as of ${formatLongDate(trainee.firstPathCompletedOn)}` : ""}. Those sign-offs
+            stay saved and stay off this schedule, the same way the other section stays hidden.{" "}
+            {trainee.path === "SERVICE" ? "Production" : "Service"} is the schedule from here.
           </p>
           <button className={`${primaryButton} mt-3`} type="submit">
-            Add {trainee.path === "SERVICE" ? "Production" : "Service"}
+            Start {trainee.path === "SERVICE" ? "Production" : "Service"} Path
           </button>
         </form>
       ) : null}
@@ -188,7 +189,7 @@ export default async function TraineePage({
               <input type="hidden" name="startDate" value={trainee.startDate} />
             </>
           )}
-          {canPaths ? (
+          {canPaths && !trainee.secondPath ? (
             <label className="text-sm font-semibold">
               Path
               <select className={`${fieldClass} mt-1`} name="path" required defaultValue={trainee.path ?? ""}>

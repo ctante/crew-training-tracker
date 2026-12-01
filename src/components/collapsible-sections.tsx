@@ -23,14 +23,14 @@ export function CollapsibleSections({
             type="button"
             onClick={() => setOpen(Object.fromEntries(sections.map((section) => [section.id, true])))}
           >
-            Expand all
+            Expand All
           </button>
           <button
             className={ghostButton}
             type="button"
             onClick={() => setOpen(Object.fromEntries(sections.map((section) => [section.id, false])))}
           >
-            Collapse all
+            Collapse All
           </button>
         </div>
       ) : null}

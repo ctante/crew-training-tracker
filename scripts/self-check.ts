@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { compareTrainers, trainerPositionRank } from "../src/lib/constants";
-import { addCatalogModule, addSecondPath, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getScheduledSessions, getTrainee, markModuleLinkOk, matchLogin, updateProgress, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
+import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getScheduledSessions, getTrainee, markModuleLinkOk, matchLogin, updateProgress, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
 import { getReports } from "../src/lib/reports";
 import { chooseDisplayName, linkEmployees, mapJobTitle, namesMatch, parseRosterCsv, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
-import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow } from "../src/lib/format";
-import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, importDevelopmentRows, mondayOf, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekLabel } from "../src/lib/development";
+import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
+import { addDevelopmentPerson, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, overridesFor, roleDefaults } from "../src/lib/permissions";
 import { saveAppUser } from "../src/lib/users";
 import { loadModuleSeeds } from "../src/lib/module-csv";
@@ -279,7 +279,14 @@ async function main() {
   });
   assert.equal((await prisma.module.findUniqueOrThrow({ where: { id: grilling.id } })).needsReview, true);
 
+  const dueRow = await prisma.traineeModule.findFirst({
+    where: { completed: false, scheduledDate: { not: null }, trainee: { status: "ACTIVE" } },
+  });
+  assert.ok(dueRow);
+  const dueDate = dueRow.scheduledDate;
+  await prisma.traineeModule.update({ where: { id: dueRow.id }, data: { scheduledDate: todayIso() } });
   const board = await getDashboard({ status: "ACTIVE" });
+  await prisma.traineeModule.update({ where: { id: dueRow.id }, data: { scheduledDate: dueDate } });
   assert.ok(board.rows.some((row) => row.progress.overdueCount > 0));
   assert.ok(board.rows.some((row) => row.progress.stalled));
   assert.ok(board.stats.dueToday > 0);
@@ -447,12 +454,39 @@ Zed Unqualified,05207,Shift Manager,No
       where: { traineeId: createdId, module: { section: { in: ["FOUNDATION", "SERVICE"] } } },
       data: { completed: true, completedDate: "2026-11-02" },
     });
+    const completedBefore = await prisma.traineeModule.count({ where: { traineeId: createdId, completed: true } });
+    const removed = await prisma.traineeModule.findFirstOrThrow({
+      where: { traineeId: createdId, module: { section: "PRODUCTION" } },
+    });
+    await prisma.traineeModule.delete({ where: { id: removed.id } });
+    const moduleCount = await prisma.traineeModule.count({ where: { traineeId: createdId } });
     await addSecondPath(createdId);
+    assert.equal(await prisma.traineeModule.count({ where: { traineeId: createdId } }), moduleCount + 1);
+    assert.equal(await prisma.traineeModule.count({ where: { traineeId: createdId, completed: true } }), completedBefore);
+    const restored = await prisma.traineeModule.findFirstOrThrow({
+      where: { traineeId: createdId, moduleId: removed.moduleId },
+    });
+    assert.equal(restored.completed, false);
+    assert.equal(restored.completedDate, null);
+    const enrollments = await prisma.traineePath.findMany({ where: { traineeId: createdId } });
+    assert.equal(enrollments.length, 2);
+    assert.ok(enrollments.find((row) => row.path === "SERVICE")?.completedOn);
+    assert.equal(enrollments.find((row) => row.path === "PRODUCTION")?.completedOn, null);
     const after = await getTrainee(createdId);
     assert.equal(after?.secondPath, "PRODUCTION");
     assert.equal(after?.scheduleComplete, false);
     assert.ok(after?.firstPathCompletedOn);
     assert.equal(after?.modules.some((module) => module.section === "PRODUCTION"), true);
+    assert.equal(after?.modules.some((module) => module.section === "SERVICE"), false);
+    assert.equal(after?.modules.some((module) => module.section === "FOUNDATION"), true);
+    assert.equal(await prisma.traineeModule.count({ where: { traineeId: createdId, completed: true, module: { section: "SERVICE" } } }) > 0, true);
+    const service = after?.enrollments.find((row) => row.path === "SERVICE");
+    const production = after?.enrollments.find((row) => row.path === "PRODUCTION");
+    assert.equal(service?.progress.percent, 100);
+    assert.equal(service?.history, true);
+    assert.equal(production?.history, false);
+    assert.equal(production?.progress.completed, 0);
+    assert.ok((production?.progress.total ?? 0) > 0);
   } finally {
     await prisma.trainee.deleteMany({ where: { name: "Second Path Check" } });
     await prisma.staff.deleteMany({ where: { name: { in: ["Idem Trainer", "Other Trainer"] } } });
@@ -839,6 +873,11 @@ Zed Unqualified,05207,Shift Manager,No
 
   assert.equal(mondayOf("2026-11-20"), "2026-11-16");
   assert.equal(dueWeekLabel("2026-11-30"), "Week of Mon 11/30");
+  assert.equal(nextWeek("2026-11-30"), "2026-12-07");
+  assert.deepEqual(
+    weekChoices("2026-11-30", 1, 4).map((choice) => choice.value),
+    ["2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"],
+  );
   assert.equal(weekLabel("2026-11-23"), "Week of 11/23-11/29");
   assert.equal(weekLabel("2026-11-30"), "Week of 11/30-12/06");
   assert.equal(parseWeekLabel("Week of 11/30-12/06"), "2026-11-30");
@@ -919,6 +958,143 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal((await prisma.staff.findUniqueOrThrow({ where: { id: rosterPerson.id } })).active, true);
   } finally {
     await prisma.staff.delete({ where: { id: rosterPerson.id } });
+  }
+
+  const signOffStore = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });
+  const signOffEmployee = await prisma.employee.create({
+    data: {
+      storeId: signOffStore.id,
+      name: "Bulk Sign Off Person",
+      position: "PRIMARY MAIN. PERSON",
+      source: "manual",
+      active: true,
+    },
+  });
+  try {
+    const firstSignOff = await bulkSignOff({
+      people: [{ traineeId: null, employeeId: signOffEmployee.id }],
+      mode: "path",
+      paths: ["SERVICE"],
+      moduleIds: [],
+      completedDate: "2026-11-30",
+    });
+    assert.equal(firstSignOff.created, 1);
+    assert.ok(firstSignOff.signed > 0);
+    assert.equal(firstSignOff.skipped, 0);
+    const signedTrainee = await prisma.trainee.findFirstOrThrow({
+      where: { employeeId: signOffEmployee.id },
+      include: { modules: { include: { module: true } } },
+    });
+    assert.equal(signedTrainee.path, "SERVICE");
+    assert.equal(signedTrainee.language, "en");
+    assert.equal(signedTrainee.position, "Crew Person");
+    const pathRows = signedTrainee.modules.filter((row) => row.module.section === "FOUNDATION" || row.module.section === "SERVICE");
+    assert.ok(pathRows.length > 0);
+    assert.ok(pathRows.every((row) => row.completed && row.completedDate === "2026-11-30" && row.trainerId === null && row.trainerLabel === ""));
+    assert.ok(signedTrainee.modules.filter((row) => row.module.section === "PRODUCTION").every((row) => !row.completed));
+    const kept = pathRows[0];
+    await prisma.traineeModule.update({ where: { id: kept.id }, data: { trainerLabel: "Keep Me" } });
+    const secondSignOff = await bulkSignOff({
+      people: [{ traineeId: signedTrainee.id, employeeId: signOffEmployee.id }],
+      mode: "path",
+      paths: ["SERVICE"],
+      moduleIds: [],
+      completedDate: "2026-12-01",
+    });
+    assert.equal(secondSignOff.created, 0);
+    assert.equal(secondSignOff.signed, 0);
+    assert.equal(secondSignOff.skipped, firstSignOff.signed);
+    const unchanged = await prisma.traineeModule.findUniqueOrThrow({ where: { id: kept.id } });
+    assert.equal(unchanged.completed, true);
+    assert.equal(unchanged.completedDate, "2026-11-30");
+    assert.equal(unchanged.trainerLabel, "Keep Me");
+    const both = await bulkSignOff({
+      people: [{ traineeId: signedTrainee.id, employeeId: null }],
+      mode: "path",
+      paths: ["SERVICE", "PRODUCTION"],
+      moduleIds: [],
+      completedDate: "2026-12-01",
+    });
+    assert.ok(both.signed > 0);
+    const afterBoth = await prisma.trainee.findUniqueOrThrow({
+      where: { id: signedTrainee.id },
+      include: { modules: { include: { module: true } } },
+    });
+    assert.equal(afterBoth.secondPath, "PRODUCTION");
+    const productionRows = afterBoth.modules.filter((row) => row.module.section === "PRODUCTION" && row.module.language === "en");
+    assert.ok(productionRows.length > 0);
+    assert.ok(productionRows.every((row) => row.completed && row.completedDate === "2026-12-01"));
+    assert.ok(
+      afterBoth.modules
+        .filter((row) => row.module.section === "SERVICE" && row.module.language === "en")
+        .every((row) => row.completed),
+    );
+    const serviceOnly = await createTrainee({
+      name: "Service Only Sign Off",
+      storeId: signOffStore.id,
+      startDate: "2026-11-01",
+      language: "en",
+      path: "SERVICE",
+    });
+    const oneProduction = await prisma.module.findFirstOrThrow({
+      where: { language: "en", section: "PRODUCTION", archived: false },
+    });
+    const oneService = await prisma.module.findFirstOrThrow({
+      where: { language: "en", section: "SERVICE", archived: false },
+    });
+    await bulkSignOff({
+      people: [{ traineeId: serviceOnly, employeeId: null }],
+      mode: "modules",
+      paths: [],
+      moduleIds: [oneService.id, oneProduction.id],
+      completedDate: "2026-12-01",
+    });
+    const pickedRows = await prisma.traineeModule.findMany({
+      where: { traineeId: serviceOnly, moduleId: { in: [oneService.id, oneProduction.id] } },
+    });
+    assert.equal(pickedRows.length, 2);
+    assert.ok(pickedRows.every((row) => row.completed));
+    assert.equal((await prisma.trainee.findUniqueOrThrow({ where: { id: serviceOnly } })).secondPath, "PRODUCTION");
+  } finally {
+    await prisma.trainee.deleteMany({ where: { name: { in: ["Bulk Sign Off Person", "Service Only Sign Off"] } } });
+    await prisma.employee.delete({ where: { id: signOffEmployee.id } });
+  }
+
+  const positionStore = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });
+  const rosterEmployee = await prisma.employee.create({
+    data: {
+      storeId: positionStore.id,
+      name: "Roster Position Person",
+      position: "BACKUP MAINTENANCE PERSON",
+      source: "manual",
+      active: true,
+    },
+  });
+  try {
+    const matchedId = await createTrainee({
+      name: "Roster Position Person",
+      storeId: positionStore.id,
+      startDate: "2026-11-01",
+      language: "en",
+      path: "SERVICE",
+    });
+    const matched = await prisma.trainee.findUniqueOrThrow({ where: { id: matchedId } });
+    assert.equal(matched.position, "Crew Person");
+    assert.equal(matched.employeeId, rosterEmployee.id);
+    const unmatchedId = await createTrainee({
+      name: "No Roster Match Person",
+      storeId: positionStore.id,
+      language: "en",
+      path: "PRODUCTION",
+    });
+    const todayStart = await prisma.trainee.findUniqueOrThrow({ where: { id: unmatchedId } });
+    assert.equal(todayStart.startDate, todayIso());
+    const unmatched = await prisma.trainee.findUniqueOrThrow({ where: { id: unmatchedId } });
+    assert.equal(unmatched.position, "");
+    assert.equal(unmatched.employeeId, null);
+  } finally {
+    await prisma.trainee.deleteMany({ where: { name: { in: ["Roster Position Person", "No Roster Match Person"] } } });
+    await prisma.employee.delete({ where: { id: rosterEmployee.id } });
   }
 
   const syncStore = await prisma.store.findFirstOrThrow({ orderBy: { number: "asc" } });
