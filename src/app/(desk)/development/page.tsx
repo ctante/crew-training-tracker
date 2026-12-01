@@ -2,7 +2,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { copyDevelopmentAction, importDevelopmentAction } from "@/app/actions";
 import { DevelopmentBoard } from "@/components/development-board";
-import { DownloadChoices } from "@/components/download-choices";
 import { PrintButton } from "@/components/print-button";
 import { Flash, PageHeader, fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { getDevelopment } from "@/lib/development";
@@ -25,16 +24,13 @@ export default async function DevelopmentPage({
     week: requestedWeek,
     store: one(params.store),
     position: one(params.position),
+    query: one(params.q),
   });
   if (!requestedWeek && data.weekStart !== data.current) {
-    redirect(withParams("/development", { store: data.store, position: data.position }, { week: data.weekStart }));
+    redirect(withParams("/development", { store: data.store, position: data.position, q: data.query }, { week: data.weekStart }));
   }
   const showEveryone = one(params.people) === "all";
-  const query = { week: data.weekStart, store: data.store, position: data.position, people: showEveryone ? "all" : "" };
-  const csv = new URLSearchParams();
-  csv.set("week", data.weekStart);
-  if (data.store) csv.set("store", data.store);
-  if (data.position) csv.set("position", data.position);
+  const query = { week: data.weekStart, store: data.store, position: data.position, people: showEveryone ? "all" : "", q: data.query };
 
   return (
     <div>
@@ -43,12 +39,8 @@ export default async function DevelopmentPage({
         title={data.label}
         description="Monday through Sunday. This view lists people who have work in the selected week. If this week is empty, it opens the latest week that has work. Edit lists the whole roster. Add work records hours or a development activity. New trainers and managers are added under Admin."
         actions={
-          <div className="flex flex-wrap gap-2 print:hidden">
+          <div className="print:hidden">
             <PrintButton />
-            <DownloadChoices
-              csvHref={`/api/development?${csv.toString()}`}
-              pdfHref={`/api/development?${new URLSearchParams([...csv.entries(), ["format", "pdf"]]).toString()}`}
-            />
           </div>
         }
       />
@@ -96,6 +88,10 @@ export default async function DevelopmentPage({
             </select>
           </label>
         ) : null}
+        <label className="text-sm font-semibold">
+          Person
+          <input className={`${fieldClass} mt-1`} name="q" defaultValue={data.query} placeholder="Name contains" />
+        </label>
         <label className="text-sm font-semibold">
           Position
           <select className={`${fieldClass} mt-1`} name="position" defaultValue={data.position || "all"}>
