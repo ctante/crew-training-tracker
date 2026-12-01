@@ -16,9 +16,9 @@ import { SECTIONS, blockStart, canonicalTrainerPosition, compareTrainers, module
 import { parseCsv, toCsv } from "./csv";
 import { prisma } from "./db";
 import { linkEmployees, linkedPosition, mapJobTitle, onActiveRoster, rosterPositionForName, visibleLinkedWhere } from "./employees";
+import { assertNotOwnerPassword, matchOwnerLogin } from "./owner";
 import { hashPassword, verifyPassword } from "./passwords";
 import { matchSharedStorePassword, upsertSharedStoreUser } from "./users";
-import { safeEqual } from "./session";
 import {
   currentMonthKey,
   formatLongDate,
@@ -2608,8 +2608,8 @@ export async function listStoreAccess() {
 }
 
 export async function matchLogin(password: string) {
-  const adminPassword = process.env.APP_PASSWORD;
-  if (adminPassword && safeEqual(password, adminPassword)) return { role: "admin" as const };
+  const owner = await matchOwnerLogin(password);
+  if (owner) return owner;
   const shared = await matchSharedStorePassword(password);
   if (shared) return { role: "user" as const, userId: shared.userId, version: shared.version };
   return null;
@@ -2619,10 +2619,7 @@ export async function setStorePassword(storeId: string, password: string, confir
   assertPermission(await access(), "store_logins");
   if (password.length < 1) throw new Error("Enter a password.");
   if (password !== confirm) throw new Error("Type the same password in both fields.");
-  const adminPassword = process.env.APP_PASSWORD;
-  if (adminPassword && safeEqual(password, adminPassword)) {
-    throw new Error("Choose a password that is different from the admin password.");
-  }
+  await assertNotOwnerPassword(password);
   const store = await prisma.store.findUnique({ where: { id: storeId } });
   if (!store) throw new Error("That restaurant is not in the tracker.");
   const others = await prisma.store.findMany({

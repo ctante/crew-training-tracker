@@ -73,6 +73,13 @@ model Employee {
   @@index([externalId])
 }
 
+model OwnerAccount {
+  id             String   @id
+  passwordHash   String?
+  sessionVersion Int      @default(1)
+  updatedAt      DateTime @updatedAt
+}
+
 model AppUser {
   id             String         @id @default(cuid())
   name           String
@@ -149,7 +156,7 @@ model DevelopmentEntry {
   trainingNeeded  String          @default("")
   comments        String          @default("")
 
-  @@unique([weekId, staffId])
+  @@index([weekId, staffId])
   @@index([staffId])
 }
 

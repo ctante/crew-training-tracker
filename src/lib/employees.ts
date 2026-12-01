@@ -1,4 +1,4 @@
-import { access, storeIdWhere } from "./access";
+import { access, isFullAdmin, storeIdWhere } from "./access";
 import { MAPPED_POSITIONS } from "./constants";
 import { parseCsv } from "./csv";
 import { prisma } from "./db";
@@ -220,7 +220,7 @@ export function onActiveRoster(person: { employeeId?: string | null; employee?: 
 export async function showInactiveEmployees(requested: boolean) {
   if (!requested) return false;
   const who = await access();
-  return who.role === "admin";
+  return isFullAdmin(who);
 }
 
 type SnapshotPerson = { store: string; employeeId?: string; name: string; position?: string };
@@ -552,7 +552,7 @@ function activeFlag(value: string | undefined) {
 
 export async function importEmployeeCsv(csv: string) {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can import employees.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can import employees.");
   const snapshot = readRosterTable(parseCsv(csv));
   const saved = await saveEmployeeRows(snapshot, "manual");
   await refreshRosterPositions();
@@ -609,7 +609,7 @@ async function saveEmployeeRows(
 
 export async function addEmployee(input: { storeId: string; name: string; position: string }) {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can change the employee roster.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can change the employee roster.");
   const name = input.name.trim().replace(/\s+/g, " ");
   if (name.length < 2) throw new Error("Enter a name.");
   const store = await prisma.store.findUnique({ where: { id: input.storeId } });
@@ -626,7 +626,7 @@ export async function addEmployee(input: { storeId: string; name: string; positi
 
 export async function updateEmployee(id: string, input: { name: string; position: string; storeId: string }) {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can change the employee roster.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can change the employee roster.");
   const current = await prisma.employee.findUnique({ where: { id } });
   if (!current) throw new Error("That employee is not on the roster.");
   const name = input.name.trim().replace(/\s+/g, " ");
@@ -646,7 +646,7 @@ export async function updateEmployee(id: string, input: { name: string; position
 
 export async function setEmployeeActive(id: string, active: boolean) {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can change the employee roster.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can change the employee roster.");
   await prisma.employee.update({ where: { id }, data: { active } });
 }
 
@@ -706,7 +706,7 @@ export async function recentRosterNotes() {
 
 export async function dismissRosterCorrections() {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can dismiss roster corrections.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can dismiss roster corrections.");
   const dismissedAt = new Date();
   await prisma.rosterCorrectionDismissal.upsert({
     where: { id: "roster" },
@@ -769,6 +769,6 @@ export function employeeOnRosterList(active: boolean, list: RosterList) {
 
 export async function listEmployees() {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can open the employee roster.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can open the employee roster.");
   return prisma.employee.findMany({ include: { store: true }, orderBy: [{ store: { number: "asc" } }, { name: "asc" }] });
 }

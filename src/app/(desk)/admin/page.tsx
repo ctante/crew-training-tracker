@@ -2,7 +2,7 @@ import Link from "next/link";
 import { resetSampleAction } from "@/app/actions";
 import { AdminNav } from "@/components/admin-nav";
 import { Flash, PageHeader } from "@/components/ui";
-import { access, allows } from "@/lib/access";
+import { access, allows, isFullAdmin } from "@/lib/access";
 import { one } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -21,12 +21,6 @@ const tiles = [
     title: "Role Defaults",
     text: "The permissions a role starts with. Overrides live on each person.",
     show: "admin" as const,
-  },
-  {
-    href: "/admin/access",
-    title: "Store Passwords",
-    text: "The shared User login for a restaurant. The username is the restaurant number.",
-    show: "store_logins" as const,
   },
   {
     href: "/admin/roster",
@@ -67,7 +61,7 @@ export default async function AdminPage({
 }) {
   const params = await searchParams;
   const who = await access();
-  const visible = tiles.filter((tile) => (tile.show === "admin" ? who.role === "admin" : allows(who, tile.show)));
+  const visible = tiles.filter((tile) => (tile.show === "admin" ? isFullAdmin(who) : allows(who, tile.show)));
 
   return (
     <div>
@@ -91,7 +85,7 @@ export default async function AdminPage({
         ))}
       </div>
 
-      {who.role === "admin" ? (
+      {isFullAdmin(who) ? (
       <section className="mt-8 rounded-3xl border border-brick/30 bg-red-50 p-4">
         <h2 className="font-display text-2xl text-brick-dark">Restore Sample Data</h2>
         <p className="mt-1 max-w-2xl text-sm text-brick-dark/80">

@@ -1,7 +1,7 @@
 import { CollapsibleSections } from "@/components/collapsible-sections";
 import { HelpVideo } from "@/components/help-video";
 import { PageHeader } from "@/components/ui";
-import { access } from "@/lib/access";
+import { access, isFullAdmin } from "@/lib/access";
 import { HELP_GUIDES, helpRoleId } from "@/lib/help";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export default async function HelpPage() {
   const who = await access();
   const mine = helpRoleId(who.role);
   const guides =
-    who.role === "admin"
+    isFullAdmin(who)
       ? [...HELP_GUIDES.filter((guide) => guide.id === mine), ...HELP_GUIDES.filter((guide) => guide.id !== mine)]
       : HELP_GUIDES.filter((guide) => guide.id === mine);
 
@@ -22,7 +22,7 @@ export default async function HelpPage() {
         kicker="Help"
         title="How To Use The Site"
         description={
-          who.role === "admin"
+          isFullAdmin(who)
             ? "A short video for each role. Your role is first. Open the others when you cover a shift."
             : "A short video for your role."
         }

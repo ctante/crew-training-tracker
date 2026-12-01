@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import sheet from "./development-sheet.json";
-import { access, allows, assertPermission, seesStoreId, visibleStoreNumbers, type Access } from "./access";
+import { access, allows, assertPermission, isFullAdmin, seesStoreId, visibleStoreNumbers, type Access } from "./access";
 import { canonicalTrainerPosition, compareTrainers, developmentPosition } from "./constants";
 import { parseCsv, toCsv } from "./csv";
 import { prisma } from "./db";
@@ -83,30 +83,21 @@ export async function importDevelopmentRows(
       create: { storeId: store.id, weekStart: row.weekStart },
       update: {},
     });
+    const hours = convertHours(row.hours).hours;
+    const trainingNeeded = taskLabels.has(row.trainingNeeded ?? "")
+      ? (row.trainingNeeded ?? "")
+      : taskLabels.has(row.comments.trim())
+        ? row.comments.trim()
+        : "";
     for (const person of matches) {
-      await prisma.developmentEntry.upsert({
-        where: { weekId_staffId: { weekId: week.id, staffId: person.id } },
-        create: {
-          weekId: week.id,
-          staffId: person.id,
-          hours: convertHours(row.hours).hours,
-          trainingNeeded: taskLabels.has(row.trainingNeeded ?? "")
-            ? (row.trainingNeeded ?? "")
-            : taskLabels.has(row.comments.trim())
-              ? row.comments.trim()
-              : "",
-          comments: row.comments,
-        },
-        update: {
-          hours: convertHours(row.hours).hours,
-          trainingNeeded: taskLabels.has(row.trainingNeeded ?? "")
-            ? (row.trainingNeeded ?? "")
-            : taskLabels.has(row.comments.trim())
-              ? row.comments.trim()
-              : "",
-          comments: row.comments,
-        },
+      const existing = await prisma.developmentEntry.findFirst({
+        where: { weekId: week.id, staffId: person.id, hours, trainingNeeded, comments: row.comments },
       });
+      if (!existing) {
+        await prisma.developmentEntry.create({
+          data: { weekId: week.id, staffId: person.id, hours, trainingNeeded, comments: row.comments },
+        });
+      }
     }
     entries += 1;
   }
@@ -263,24 +254,55 @@ export async function getDevelopment(filters: { week?: string; store?: string; p
   const weekByStore = new Map(weeks.map((week) => [week.storeId, week]));
   const sections: DevelopmentStoreWeek[] = stores.map((store) => {
     const week = weekByStore.get(store.id);
-    const entryByStaff = new Map(week?.entries.map((entry) => [entry.staffId, entry]) ?? []);
-    const people = staff
+    const atStore = staff
       .filter((person) => person.storeId === store.id)
       .filter((person) => {
         if (!position) return true;
         const shown = linkedPosition(person);
         return shown === position || canonicalTrainerPosition(shown) === position;
-      })
-      .map((person) => ({
-        id: person.id,
-        name: person.name,
-        position: linkedPosition(person),
-        active: person.active,
-        hours: entryByStaff.get(person.id)?.hours ?? "",
-        trainingNeeded: entryByStaff.get(person.id)?.trainingNeeded ?? "",
-        comments: entryByStaff.get(person.id)?.comments ?? "",
-      }))
-      .sort((a, b) => Number(b.active) - Number(a.active) || compareTrainers(a, b));
+      });
+    const known = new Set(atStore.map((person) => person.id));
+    const withWork = new Set<string>();
+    const people = [
+      ...(week?.entries ?? []).flatMap((entry) => {
+        if (!known.has(entry.staffId)) return [];
+        const person = atStore.find((item) => item.id === entry.staffId);
+        if (!person) return [];
+        withWork.add(person.id);
+        return [
+          {
+            id: person.id,
+            entryId: entry.id,
+            rowKey: entry.id,
+            name: person.name,
+            position: linkedPosition(person),
+            active: person.active,
+            hours: entry.hours,
+            trainingNeeded: entry.trainingNeeded,
+            comments: entry.comments,
+          },
+        ];
+      }),
+      ...atStore
+        .filter((person) => !withWork.has(person.id))
+        .map((person) => ({
+          id: person.id,
+          entryId: null,
+          rowKey: `staff:${person.id}`,
+          name: person.name,
+          position: linkedPosition(person),
+          active: person.active,
+          hours: "",
+          trainingNeeded: "",
+          comments: "",
+        })),
+    ].sort(
+      (a, b) =>
+        Number(b.active) - Number(a.active) ||
+        compareTrainers(a, b) ||
+        a.trainingNeeded.localeCompare(b.trainingNeeded) ||
+        a.comments.localeCompare(b.comments),
+    );
     return {
       id: store.id,
       number: store.number,
@@ -344,20 +366,25 @@ export async function saveDevelopmentWeek(weekStart: string, formData: FormData)
       current.notes = text.slice(0, 2000);
       sections.set(storeId, current);
     } else if (key.startsWith("hours:") || key.startsWith("training:") || key.startsWith("comments:")) {
-      const [kind, staffId] = key.split(":");
-      const staff = await prisma.staff.findUnique({ where: { id: staffId } });
+      const match = /^(hours|training|comments):(entry|staff):([^:]+)$/.exec(key);
+      if (!match) continue;
+      const [, kind, target, targetId] = match;
+      const staff =
+        target === "staff"
+          ? await prisma.staff.findUnique({ where: { id: targetId } })
+          : (await prisma.developmentEntry.findUnique({ where: { id: targetId }, include: { staff: true } }))?.staff ?? null;
       if (!staff || !seesStoreId(who, staff.storeId)) continue;
       const current = sections.get(staff.storeId) ?? { notes: "", people: [] };
-      let person = current.people.find((item) => item.id === staff.id);
+      const rowKey = `${target}:${targetId}`;
+      let person = current.people.find((item) => item.id === rowKey);
       if (!person) {
-        person = { id: staff.id, hours: "", trainingNeeded: "", comments: "" };
+        person = { id: rowKey, hours: "", trainingNeeded: "", comments: "" };
         current.people.push(person);
       }
       if (kind === "hours") {
         const converted = convertHours(text);
         person.hours = converted.converted ? converted.hours : "";
-      }
-      else if (kind === "training") person.trainingNeeded = taskLabels.has(text) ? text : "";
+      } else if (kind === "training") person.trainingNeeded = taskLabels.has(text) ? text : "";
       else person.comments = text.slice(0, 2000);
       sections.set(staff.storeId, current);
     }
@@ -370,20 +397,28 @@ export async function saveDevelopmentWeek(weekStart: string, formData: FormData)
       update: { notes: section.notes },
     });
     for (const person of section.people) {
-      if (!person.hours && !person.trainingNeeded && !person.comments) {
-        await prisma.developmentEntry.deleteMany({ where: { weekId: week.id, staffId: person.id } });
+      const [target, targetId] = person.id.split(":");
+      const blank = !person.hours && !person.trainingNeeded && !person.comments;
+      if (target === "entry") {
+        if (blank) {
+          await prisma.developmentEntry.deleteMany({ where: { id: targetId, weekId: week.id } });
+          continue;
+        }
+        await prisma.developmentEntry.updateMany({
+          where: { id: targetId, weekId: week.id },
+          data: { hours: person.hours, trainingNeeded: person.trainingNeeded, comments: person.comments },
+        });
         continue;
       }
-      await prisma.developmentEntry.upsert({
-        where: { weekId_staffId: { weekId: week.id, staffId: person.id } },
-        create: {
+      if (blank) continue;
+      await prisma.developmentEntry.create({
+        data: {
           weekId: week.id,
-          staffId: person.id,
+          staffId: targetId,
           hours: person.hours,
           trainingNeeded: person.trainingNeeded,
           comments: person.comments,
         },
-        update: { hours: person.hours, trainingNeeded: person.trainingNeeded, comments: person.comments },
       });
     }
   }
@@ -423,14 +458,14 @@ export async function copyDevelopmentWeek(weekStart: string, storeNumbers: strin
 
 export async function listDevelopmentTasks() {
   const who = await access();
-  if (who.role !== "admin") redirect("/");
+  if (!isFullAdmin(who)) redirect("/");
   const tasks = await prisma.developmentTask.findMany();
   return tasks.sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" }));
 }
 
 export async function addDevelopmentTask(label: string) {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can change development activity options.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can change development activity options.");
   const name = label.trim();
   if (!name) throw new Error("Enter a name.");
   const last = await prisma.developmentTask.findFirst({ orderBy: { sortOrder: "desc" } });
@@ -439,7 +474,7 @@ export async function addDevelopmentTask(label: string) {
 
 export async function renameDevelopmentTask(id: string, label: string) {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can change development activity options.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can change development activity options.");
   const name = label.trim();
   if (!name) throw new Error("Enter a name.");
   const current = await prisma.developmentTask.findUnique({ where: { id } });
@@ -451,7 +486,7 @@ export async function renameDevelopmentTask(id: string, label: string) {
 
 export async function removeDevelopmentTask(id: string) {
   const who = await access();
-  if (who.role !== "admin") throw new Error("Only an admin can change development activity options.");
+  if (!isFullAdmin(who)) throw new Error("Only an admin can change development activity options.");
   await prisma.developmentTask.delete({ where: { id } });
 }
 
@@ -500,10 +535,8 @@ export async function addDevelopmentWork(input: {
       create: { storeId: staff.storeId, weekStart },
       update: {},
     });
-    await prisma.developmentEntry.upsert({
-      where: { weekId_staffId: { weekId: week.id, staffId: staff.id } },
-      create: { weekId: week.id, staffId: staff.id, hours, trainingNeeded, comments },
-      update: { hours, trainingNeeded, comments },
+    await prisma.developmentEntry.create({
+      data: { weekId: week.id, staffId: staff.id, hours, trainingNeeded, comments },
     });
   }
   return { weeks: count, weekStart: start };
