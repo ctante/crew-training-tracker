@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { resetUserPasswordAction } from "@/app/actions";
 import { UserForm } from "@/components/user-form";
-import { ghostButton } from "@/components/ui";
+import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { formatDateTimeEt } from "@/lib/format";
-import type { RoleDefaultMap, UserRole } from "@/lib/permissions";
+import { offersPasswordReset, type RoleDefaultMap, type UserRole } from "@/lib/permissions";
 import type { UserRecord } from "@/lib/users";
 
 const ROLE_TITLE: Record<UserRole, string> = {
@@ -36,10 +38,10 @@ export function UserList({
       {users.length > 0 ? (
         <div className="mb-4 flex flex-wrap gap-2 print:hidden">
           <button className={ghostButton} type="button" onClick={() => setOpen(Object.fromEntries(users.map((user) => [user.id, true])))}>
-            Expand all
+            Expand All
           </button>
           <button className={ghostButton} type="button" onClick={() => setOpen(Object.fromEntries(users.map((user) => [user.id, false])))}>
-            Collapse all
+            Collapse All
           </button>
         </div>
       ) : null}
@@ -77,12 +79,65 @@ export function UserList({
                     canGrant={canGrant}
                     defaults={defaults}
                   />
+                  {offersPasswordReset(user.role) && roles.includes(user.role) ? <ResetPassword userId={user.id} /> : null}
                 </div>
               ) : null}
             </section>
           );
         })}
       </div>
+    </div>
+  );
+}
+
+function ResetPassword({ userId }: { userId: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+
+  return (
+    <div className="mt-4 border-t border-line pt-4">
+      <button className={ghostButton} type="button" onClick={() => setOpen((value) => !value)}>
+        Reset Password
+      </button>
+      {open ? (
+        <form
+          className="mt-3 grid gap-3 sm:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            setError("");
+            startTransition(async () => {
+              const result = await resetUserPasswordAction({
+                userId,
+                password: String(form.get("password") || ""),
+                confirm: String(form.get("confirm") || ""),
+              });
+              if (result && "error" in result && result.error) setError(result.error);
+              else {
+                setOpen(false);
+                router.refresh();
+              }
+            });
+          }}
+        >
+          <label className="text-sm font-semibold">
+            New Password
+            <input className={`${fieldClass} mt-1`} type="password" name="password" autoComplete="new-password" required />
+          </label>
+          <label className="text-sm font-semibold">
+            Type It Again
+            <input className={`${fieldClass} mt-1`} type="password" name="confirm" autoComplete="new-password" required />
+          </label>
+          {error ? <p className="text-sm text-brick-dark sm:col-span-2">{error}</p> : null}
+          <div>
+            <button className={primaryButton} type="submit" disabled={pending}>
+              {pending ? "Saving" : "Save Password"}
+            </button>
+          </div>
+        </form>
+      ) : null}
     </div>
   );
 }

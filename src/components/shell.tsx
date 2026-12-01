@@ -9,6 +9,7 @@ export function Shell({
   showDevelopment,
   showAddTrainee,
   signedInLabel,
+  showChangePassword,
   children,
 }: {
   sampleCount: number;
@@ -17,6 +18,7 @@ export function Shell({
   showDevelopment: boolean;
   showAddTrainee: boolean;
   signedInLabel: string;
+  showChangePassword: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -27,11 +29,18 @@ export function Shell({
           <p className="mt-1 text-sm text-white/70">Signed in · {signedInLabel}</p>
         </Link>
         <SideNav showAdmin={showAdmin} showReports={showReports} showDevelopment={showDevelopment} />
-        <form action={signOutAction} className="px-5 pb-5">
-          <button type="submit" className="text-xs font-semibold text-white/70 underline-offset-2 hover:underline">
-            Sign out
-          </button>
-        </form>
+        <div className="mt-auto space-y-3 px-5 pb-5">
+          {showChangePassword ? (
+            <Link href="/account/password" className="block text-xs font-semibold text-white/70 underline-offset-2 hover:underline">
+              Change Password
+            </Link>
+          ) : null}
+          <form action={signOutAction}>
+            <button type="submit" className="text-xs font-semibold text-white/70 underline-offset-2 hover:underline">
+              Sign out
+            </button>
+          </form>
+        </div>
       </aside>
       <div className="min-w-0">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line/80 bg-paper/95 px-4 py-3 backdrop-blur print:hidden lg:hidden">
@@ -40,6 +49,11 @@ export function Shell({
             <p className="text-xs text-ink/60">Signed in · {signedInLabel}</p>
           </Link>
           <div className="flex items-center gap-3">
+            {showChangePassword ? (
+              <Link href="/account/password" className="text-sm font-semibold text-ink/70">
+                Change Password
+              </Link>
+            ) : null}
             <form action={signOutAction}>
               <button type="submit" className="text-sm font-semibold text-ink/70">
                 Sign out

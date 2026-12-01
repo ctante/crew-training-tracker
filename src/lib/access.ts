@@ -21,6 +21,7 @@ export { isUserRole };
 
 export type Access =
   | { role: "admin"; userId?: string; name?: string; permissions?: PermissionMap }
+  | { role: "owner"; permissions?: PermissionMap }
   | {
       role: "supervisor";
       userId: string;
@@ -50,8 +51,30 @@ function rethrowNavigation(error: unknown) {
   }
 }
 
+export function isFullAdmin(who: Access) {
+  return who.role === "admin" || who.role === "owner";
+}
+
+export function canChangeOwnPassword(who: Access) {
+  return who.role === "owner" || who.role === "admin" || who.role === "supervisor" || who.role === "manager";
+}
+
+export function adminSections(who: Access) {
+  const links = [
+    { href: "/admin", label: "Overview" },
+    allows(who, "users") || isFullAdmin(who) ? { href: "/admin/users", label: "Users" } : null,
+    isFullAdmin(who) ? { href: "/admin/permissions", label: "Role Defaults" } : null,
+    allows(who, "roster_import") ? { href: "/admin/roster", label: "Trainer / Manager" } : null,
+    isFullAdmin(who) ? { href: "/admin/employees", label: "Employee Roster" } : null,
+    allows(who, "modules") ? { href: "/admin/modules", label: "Modules" } : null,
+    allows(who, "sign_off") ? { href: "/trainees/sign-off", label: "Bulk Sign-Off" } : null,
+    isFullAdmin(who) ? { href: "/admin/development", label: "Development Activity" } : null,
+  ];
+  return links.filter((link): link is { href: string; label: string } => Boolean(link));
+}
+
 function roleKey(who: Access): UserRole {
-  if (who.role === "admin") return "ADMIN";
+  if (who.role === "admin" || who.role === "owner") return "ADMIN";
   if (who.role === "supervisor") return "SUPERVISOR";
   if (who.role === "manager") return "MANAGER";
   return "USER";
@@ -64,7 +87,7 @@ export function allows(who: Access, key: Permission) {
 
 export function canSeeManyStores(who: Access) {
   if (!allows(who, "view_stores")) return false;
-  if (who.role === "admin") return true;
+  if (isFullAdmin(who)) return true;
   if (who.role === "supervisor") return who.storeNumbers.length > 1;
   if (who.role === "store") return false;
   return (who.storeIds?.length ?? 0) > 1;
@@ -75,7 +98,7 @@ export function canOpenAdmin(who: Access) {
 }
 
 export function seesStoreId(who: Access, storeId: string) {
-  if (who.role === "admin") return true;
+  if (isFullAdmin(who)) return true;
   if (who.role === "supervisor") return who.storeIds.includes(storeId);
   if (who.role === "manager" || who.role === "user") {
     return allows(who, "view_stores") ? (who.storeIds ?? [who.storeId]).includes(storeId) : who.storeId === storeId;
@@ -84,7 +107,7 @@ export function seesStoreId(who: Access, storeId: string) {
 }
 
 export function assignedStoreNumbers(who: Access): string[] | null {
-  if (who.role === "admin") return null;
+  if (isFullAdmin(who)) return null;
   if (who.role === "supervisor") return [...who.storeNumbers];
   if ((who.role === "manager" || who.role === "user") && who.storeNumbers?.length) return [...who.storeNumbers];
   return [who.storeNumber];
@@ -92,14 +115,14 @@ export function assignedStoreNumbers(who: Access): string[] | null {
 
 export function visibleStoreNumbers(who: Access): string[] | null {
   const assigned = assignedStoreNumbers(who);
-  if (who.role === "admin") return null;
+  if (isFullAdmin(who)) return null;
   if (!assigned) return null;
   if (!allows(who, "view_stores")) return assigned.slice(0, 1);
   return assigned;
 }
 
 export function storeIdWhere(who: Access): { id: string } | { id: { in: string[] } } | undefined {
-  if (who.role === "admin") return undefined;
+  if (isFullAdmin(who)) return undefined;
   if (who.role === "supervisor") {
     const ids = allows(who, "view_stores") ? who.storeIds : who.storeIds.slice(0, 1);
     return { id: { in: ids } };
@@ -133,6 +156,7 @@ export function storeNumberWhere(
 
 export function signedInLabel(who: Access) {
   if (who.role === "store") return `${who.storeNumber} · User`;
+  if (who.role === "owner") return "Owner";
   if (who.role === "admin") return who.name ? `${who.name} · Admin` : "All restaurants";
   if (who.role === "supervisor") return `${who.name} · Supervisor · ${who.storeNumbers.join(", ")}`;
   const title = who.role === "manager" ? "Manager" : "User";
@@ -178,6 +202,11 @@ export async function loadRoleDefaults(): Promise<RoleDefaultMap> {
 
 export async function resolveSession(session: SessionClaims): Promise<Access> {
   if (session.role === "admin") return { role: "admin", permissions: roleDefaults("ADMIN") };
+  if (session.role === "owner") {
+    const owner = await prisma.ownerAccount.findUnique({ where: { id: "owner" } });
+    if ((owner?.sessionVersion ?? 1) !== session.version) redirect("/login");
+    return { role: "owner", permissions: roleDefaults("ADMIN") };
+  }
   if (session.role === "user") return resolveUserSession(session.userId, session.version);
   const store = await prisma.store.findUnique({ where: { id: session.storeId } });
   if (!store || !store.passwordHash || store.sessionVersion !== session.version) redirect("/login");
@@ -234,7 +263,7 @@ async function resolveUserSession(userId: string, version: number): Promise<Acce
 
 export async function requireAdmin(scope?: Access) {
   const who = scope ?? (await access());
-  if (who.role !== "admin") redirect("/");
+  if (!isFullAdmin(who)) redirect("/");
   return who;
 }
 
@@ -264,7 +293,7 @@ export async function ownsStore(storeId: string, scope?: Access) {
 }
 
 export function preserveAdminGrants(actor: Access, previous: PermissionMap, next: PermissionMap) {
-  if (actor.role === "admin") return next;
+  if (isFullAdmin(actor)) return next;
   const kept = { ...next };
   for (const key of Object.keys(kept) as Permission[]) {
     if (isAdminGrant(key)) kept[key] = previous[key];

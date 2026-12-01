@@ -60,7 +60,7 @@ export const HELP_GUIDES: HelpGuide[] = [
   {
     id: "ADMIN",
     title: "Admin",
-    summary: "Every restaurant, plus the roster, user accounts, store passwords, and the training path.",
+    summary: "Every restaurant, plus the roster, user accounts, and the training path.",
     video: "/help/admin.mp4",
     captions: "/help/admin.vtt",
     poster: "/help/admin.jpg",
@@ -69,14 +69,14 @@ export const HELP_GUIDES: HelpGuide[] = [
       "Open Admin, then Employee Roster. Positions come from the roster import.",
       "Use Import CSV when a new MyQSRSoft file arrives. The file needs a position column.",
       "Open Users to add an account and choose User, Manager, Supervisor, or Admin.",
-      "Open Store Passwords to set the shared login for a restaurant.",
+      "A restaurant's shared password is the User whose username is the restaurant number.",
       "Open Modules to review the Crew Training Path materials.",
     ],
   },
 ];
 
 export function helpRoleId(role: string): HelpRoleId {
-  if (role === "admin") return "ADMIN";
+  if (role === "admin" || role === "owner") return "ADMIN";
   if (role === "supervisor") return "SUPERVISOR";
   if (role === "manager") return "MANAGER";
   return "USER";
