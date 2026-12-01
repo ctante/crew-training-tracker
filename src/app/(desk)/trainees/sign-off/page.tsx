@@ -17,7 +17,7 @@ export default async function BulkSignOffPage() {
       <PageHeader
         kicker="Training"
         title="Bulk Sign-Off"
-        description="Sign off people who were already trained. Choose a store, then the people at that restaurant. Finished sign-offs are left as they are."
+        description="Sign off people who were already trained. Choose one store or All Stores, then filter by name or position. Finished sign-offs are left as they are."
       />
       <BulkSignOff stores={stores} modules={modules} />
     </div>

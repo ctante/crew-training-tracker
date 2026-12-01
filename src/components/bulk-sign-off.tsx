@@ -27,9 +27,10 @@ export function BulkSignOff({
   const [storeId, setStoreId] = useState(stores.length === 1 ? stores[0].id : "");
   const [people, setPeople] = useState<SignOffPerson[]>([]);
   const [query, setQuery] = useState("");
+  const [position, setPosition] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [mode, setMode] = useState<"path" | "modules">("path");
-  const [path, setPath] = useState<"SERVICE" | "PRODUCTION">("SERVICE");
+  const [paths, setPaths] = useState<Array<"SERVICE" | "PRODUCTION">>(["SERVICE"]);
   const [moduleIds, setModuleIds] = useState<string[]>([]);
   const [completedDate, setCompletedDate] = useState(today);
   const [confirming, setConfirming] = useState(false);
@@ -37,12 +38,24 @@ export function BulkSignOff({
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
 
-  const visiblePeople = people.filter((person) => person.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const positions = [...new Set(people.map((person) => person.position).filter(Boolean))].sort((left, right) =>
+    left.localeCompare(right, "en", { sensitivity: "base" }),
+  );
+  const visiblePeople = people.filter((person) => {
+    const nameMatches = person.name.toLowerCase().includes(query.trim().toLowerCase());
+    const positionMatches = !position || person.position === position;
+    return nameMatches && positionMatches;
+  });
   const chosenPeople = people.filter((person) => selected.includes(person.key));
   const languageModules = modules.filter((module) => module.language === "en");
-  const pathSections = path === "SERVICE" ? ["ORIENTATION", "FOUNDATION", "SERVICE"] : ["ORIENTATION", "FOUNDATION", "PRODUCTION"];
+  const pathSections = ["ORIENTATION", "FOUNDATION", ...paths];
   const pathModuleCount = languageModules.filter((module) => pathSections.includes(module.section)).length;
   const moduleCount = mode === "path" ? pathModuleCount : moduleIds.length;
+  const grouped = storeId === "all";
+  const storeGroups = [...new Set(visiblePeople.map((person) => person.storeNumber))].map((number) => ({
+    number,
+    people: visiblePeople.filter((person) => person.storeNumber === number),
+  }));
 
   const sections = useMemo(
     () =>
@@ -58,6 +71,7 @@ export function BulkSignOff({
     setPeople([]);
     setSelected([]);
     setQuery("");
+    setPosition("");
     setConfirming(false);
     setNotice("");
     setError("");
@@ -87,10 +101,9 @@ export function BulkSignOff({
     setNotice("");
     startTransition(async () => {
       const result = await bulkSignOffAction({
-        storeId,
         people: chosenPeople.map((person) => ({ traineeId: person.traineeId, employeeId: person.employeeId })),
         mode,
-        path,
+        paths: mode === "path" ? paths : [],
         moduleIds: mode === "modules" ? moduleIds : [],
         completedDate,
       });
@@ -121,6 +134,7 @@ export function BulkSignOff({
           onChange={(event) => loadStore(event.target.value)}
         >
           <option value="">Choose a store</option>
+          {stores.length > 1 ? <option value="all">All Stores</option> : null}
           {stores.map((store) => (
             <option key={store.id} value={store.id}>
               {store.number}
@@ -132,16 +146,29 @@ export function BulkSignOff({
       {storeId ? (
         <section className="rounded-3xl border border-line bg-card p-4">
           <h2 className="font-display text-2xl">People</h2>
-          <label className="mt-3 block max-w-xs text-sm font-semibold">
-            Name
-            <input
-              className={`${fieldClass} mt-1`}
-              value={query}
-              placeholder="Search name"
-              aria-label="Search name"
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
+          <div className="mt-3 flex flex-wrap gap-3">
+            <label className="block max-w-xs text-sm font-semibold">
+              Name
+              <input
+                className={`${fieldClass} mt-1`}
+                value={query}
+                placeholder="Search name"
+                aria-label="Search name"
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+            <label className="block text-sm font-semibold">
+              Position
+              <select className={`${fieldClass} mt-1`} value={position} onChange={(event) => setPosition(event.target.value)}>
+                <option value="">All Positions</option>
+                {positions.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <button className={ghostButton} type="button" onClick={() => setSelected(visiblePeople.map((person) => person.key))}>
               Select All
@@ -150,32 +177,23 @@ export function BulkSignOff({
               Clear
             </button>
           </div>
-          <ul className="mt-3 divide-y divide-line overflow-hidden rounded-2xl border border-line">
-            {visiblePeople.length === 0 ? (
-              <li className="px-4 py-3 text-sm text-ink/60">{pending ? "Loading people." : "No one at this restaurant matches that name."}</li>
-            ) : (
-              visiblePeople.map((person) => (
-                <li key={person.key}>
-                  <label className="flex cursor-pointer items-center gap-3 px-4 py-3">
-                    <input
-                      type="checkbox"
-                      className="h-5 w-5 accent-brick"
-                      checked={selected.includes(person.key)}
-                      onChange={() => togglePerson(person.key)}
-                    />
-                    <span>
-                      <span className="font-semibold">{person.name}</span>
-                      <span className="ml-2 text-sm text-ink/60">
-                        {person.position || "No position"}
-                        {person.trainee ? "" : " · Not a trainee yet"}
-                        {person.path ? ` · ${person.path === "SERVICE" ? "Service" : "Production"}` : ""}
-                      </span>
-                    </span>
-                  </label>
-                </li>
-              ))
-            )}
-          </ul>
+          {visiblePeople.length === 0 ? (
+            <p className="mt-3 text-sm text-ink/60">{pending ? "Loading people." : "No one matches that store, name, or position."}</p>
+          ) : grouped ? (
+            <div className="mt-3">
+              <CollapsibleSections
+                startOpen={storeGroups.map((group) => group.number)}
+                sections={storeGroups.map((group) => ({
+                  id: group.number,
+                  title: group.number,
+                  count: `${group.people.length} ${group.people.length === 1 ? "person" : "people"}`,
+                  body: <PeopleChecks people={group.people} selected={selected} onToggle={togglePerson} />,
+                }))}
+              />
+            </div>
+          ) : (
+            <PeopleChecks people={visiblePeople} selected={selected} onToggle={togglePerson} />
+          )}
         </section>
       ) : (
         <p className="text-sm text-ink/60">Choose a store to see that restaurant's people.</p>
@@ -194,13 +212,27 @@ export function BulkSignOff({
           </label>
         </div>
         <div className="mt-3 flex flex-wrap gap-3">
-          <label className="text-sm font-semibold">
-            Path
-            <select className={`${fieldClass} mt-1`} value={path} onChange={(event) => { setPath(event.target.value === "PRODUCTION" ? "PRODUCTION" : "SERVICE"); setConfirming(false); }}>
-              <option value="SERVICE">Service</option>
-              <option value="PRODUCTION">Production</option>
-            </select>
-          </label>
+          {mode === "path" ? (
+          <fieldset className="text-sm font-semibold">
+            <legend>Paths</legend>
+            <div className="mt-1 flex flex-wrap gap-4 font-normal">
+              {(["SERVICE", "PRODUCTION"] as const).map((item) => (
+                <label key={item} className="flex items-center gap-2 font-semibold">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-brick"
+                    checked={paths.includes(item)}
+                    onChange={() => {
+                      setPaths((current) => (current.includes(item) ? current.filter((path) => path !== item) : [...current, item]));
+                      setConfirming(false);
+                    }}
+                  />
+                  {item === "SERVICE" ? "Service" : "Production"}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          ) : null}
           <label className="text-sm font-semibold">
             Sign-Off Date
             <input className={`${fieldClass} mt-1`} type="date" value={completedDate} onChange={(event) => { setCompletedDate(event.target.value); setConfirming(false); }} />
@@ -252,7 +284,9 @@ export function BulkSignOff({
           </div>
         ) : (
           <p className="mt-3 text-sm text-ink/70">
-            {path === "SERVICE" ? "Service" : "Production"} includes Foundation and that section. {pathModuleCount} modules.
+            {paths.length === 0
+              ? "Choose Service, Production, or both. Each path includes Foundation."
+              : `${paths.map((item) => (item === "SERVICE" ? "Service" : "Production")).join(" and ")} include Foundation. ${pathModuleCount} modules.`}
           </p>
         )}
       </section>
@@ -280,7 +314,7 @@ export function BulkSignOff({
         <button
           className={primaryButton}
           type="button"
-          disabled={!storeId || chosenPeople.length === 0 || moduleCount === 0 || !completedDate || pending}
+          disabled={!storeId || chosenPeople.length === 0 || moduleCount === 0 || (mode === "path" && paths.length === 0) || !completedDate || pending}
           onClick={() => {
             setError("");
             setConfirming(true);
@@ -290,5 +324,40 @@ export function BulkSignOff({
         </button>
       )}
     </div>
+  );
+}
+
+function PeopleChecks({
+  people,
+  selected,
+  onToggle,
+}: {
+  people: SignOffPerson[];
+  selected: string[];
+  onToggle: (key: string) => void;
+}) {
+  return (
+    <ul className="mt-3 divide-y divide-line overflow-hidden rounded-2xl border border-line">
+      {people.map((person) => (
+        <li key={person.key}>
+          <label className="flex cursor-pointer items-center gap-3 px-4 py-3">
+            <input
+              type="checkbox"
+              className="h-5 w-5 accent-brick"
+              checked={selected.includes(person.key)}
+              onChange={() => onToggle(person.key)}
+            />
+            <span>
+              <span className="font-semibold">{person.name}</span>
+              <span className="ml-2 text-sm text-ink/60">
+                {person.position || "No position"}
+                {person.trainee ? "" : " · Not a trainee yet"}
+                {person.path ? ` · ${person.path === "SERVICE" ? "Service" : "Production"}` : ""}
+              </span>
+            </span>
+          </label>
+        </li>
+      ))}
+    </ul>
   );
 }

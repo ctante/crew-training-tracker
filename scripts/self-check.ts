@@ -972,10 +972,9 @@ Zed Unqualified,05207,Shift Manager,No
   });
   try {
     const firstSignOff = await bulkSignOff({
-      storeId: signOffStore.id,
       people: [{ traineeId: null, employeeId: signOffEmployee.id }],
       mode: "path",
-      path: "SERVICE",
+      paths: ["SERVICE"],
       moduleIds: [],
       completedDate: "2026-11-30",
     });
@@ -996,10 +995,9 @@ Zed Unqualified,05207,Shift Manager,No
     const kept = pathRows[0];
     await prisma.traineeModule.update({ where: { id: kept.id }, data: { trainerLabel: "Keep Me" } });
     const secondSignOff = await bulkSignOff({
-      storeId: signOffStore.id,
       people: [{ traineeId: signedTrainee.id, employeeId: signOffEmployee.id }],
       mode: "path",
-      path: "SERVICE",
+      paths: ["SERVICE"],
       moduleIds: [],
       completedDate: "2026-12-01",
     });
@@ -1010,8 +1008,55 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(unchanged.completed, true);
     assert.equal(unchanged.completedDate, "2026-11-30");
     assert.equal(unchanged.trainerLabel, "Keep Me");
+    const both = await bulkSignOff({
+      people: [{ traineeId: signedTrainee.id, employeeId: null }],
+      mode: "path",
+      paths: ["SERVICE", "PRODUCTION"],
+      moduleIds: [],
+      completedDate: "2026-12-01",
+    });
+    assert.ok(both.signed > 0);
+    const afterBoth = await prisma.trainee.findUniqueOrThrow({
+      where: { id: signedTrainee.id },
+      include: { modules: { include: { module: true } } },
+    });
+    assert.equal(afterBoth.secondPath, "PRODUCTION");
+    const productionRows = afterBoth.modules.filter((row) => row.module.section === "PRODUCTION" && row.module.language === "en");
+    assert.ok(productionRows.length > 0);
+    assert.ok(productionRows.every((row) => row.completed && row.completedDate === "2026-12-01"));
+    assert.ok(
+      afterBoth.modules
+        .filter((row) => row.module.section === "SERVICE" && row.module.language === "en")
+        .every((row) => row.completed),
+    );
+    const serviceOnly = await createTrainee({
+      name: "Service Only Sign Off",
+      storeId: signOffStore.id,
+      startDate: "2026-11-01",
+      language: "en",
+      path: "SERVICE",
+    });
+    const oneProduction = await prisma.module.findFirstOrThrow({
+      where: { language: "en", section: "PRODUCTION", archived: false },
+    });
+    const oneService = await prisma.module.findFirstOrThrow({
+      where: { language: "en", section: "SERVICE", archived: false },
+    });
+    await bulkSignOff({
+      people: [{ traineeId: serviceOnly, employeeId: null }],
+      mode: "modules",
+      paths: [],
+      moduleIds: [oneService.id, oneProduction.id],
+      completedDate: "2026-12-01",
+    });
+    const pickedRows = await prisma.traineeModule.findMany({
+      where: { traineeId: serviceOnly, moduleId: { in: [oneService.id, oneProduction.id] } },
+    });
+    assert.equal(pickedRows.length, 2);
+    assert.ok(pickedRows.every((row) => row.completed));
+    assert.equal((await prisma.trainee.findUniqueOrThrow({ where: { id: serviceOnly } })).secondPath, "PRODUCTION");
   } finally {
-    await prisma.trainee.deleteMany({ where: { name: "Bulk Sign Off Person" } });
+    await prisma.trainee.deleteMany({ where: { name: { in: ["Bulk Sign Off Person", "Service Only Sign Off"] } } });
     await prisma.employee.delete({ where: { id: signOffEmployee.id } });
   }
 

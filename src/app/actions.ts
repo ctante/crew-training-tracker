@@ -341,10 +341,9 @@ export async function getSignOffRosterAction(storeId: string) {
 }
 
 export async function bulkSignOffAction(input: {
-  storeId: string;
   people: { traineeId: string | null; employeeId: string | null }[];
   mode: "path" | "modules";
-  path: string;
+  paths: string[];
   moduleIds: string[];
   completedDate: string;
 }) {
