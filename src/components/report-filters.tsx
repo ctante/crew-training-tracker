@@ -39,6 +39,8 @@ export function ReportFilters({
   week,
   weeks,
   rows,
+  statusOptions,
+  selectedStatuses,
   showDates,
   showModules,
   showPath,
@@ -65,6 +67,8 @@ export function ReportFilters({
   week: string;
   weeks: WeekChoice[];
   rows: string;
+  statusOptions: string[];
+  selectedStatuses: string[] | null;
   showDates: boolean;
   showModules: boolean;
   showPath: boolean;
@@ -82,6 +86,8 @@ export function ReportFilters({
   const [positionValue, setPositionValue] = useState(position || "all");
   const [rangeValue, setRangeValue] = useState(range || "all");
   const [rowValue, setRowValue] = useState(rows || "work");
+  const [statusAll, setStatusAll] = useState(selectedStatuses === null);
+  const [pickedStatuses, setPickedStatuses] = useState<string[]>(selectedStatuses ?? statusOptions);
   const noRestaurants = !locked && !org && pickedStores.length === 0;
 
   function submitReport(next: string) {
@@ -107,6 +113,8 @@ export function ReportFilters({
       {showModules && !modulesAll
         ? pickedModules.map((order) => <input key={order} type="hidden" name="module" value={String(order)} />)
         : null}
+      {!statusAll ? <input type="hidden" name="statusFilter" value="1" /> : null}
+      {!statusAll ? pickedStatuses.map((status) => <input key={status} type="hidden" name="status" value={status} />) : null}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className="text-sm font-semibold">
           Report
@@ -252,6 +260,43 @@ export function ReportFilters({
             ))}
           </select>
         </label>
+        <MultiDropdown
+          label="Status"
+          summary={statusAll ? "All Statuses" : pickedStatuses.length === 0 ? "No Statuses" : pickedStatuses.length === 1 ? pickedStatuses[0] : `${pickedStatuses.length} Statuses`}
+        >
+          <div className="mb-2 flex gap-2">
+            <SmallButton
+              label="Select All"
+              onClick={() => {
+                setStatusAll(true);
+                setPickedStatuses(statusOptions);
+              }}
+            />
+            <SmallButton
+              label="Clear All"
+              onClick={() => {
+                setStatusAll(false);
+                setPickedStatuses([]);
+              }}
+            />
+          </div>
+          {statusOptions.map((status) => (
+            <label key={status} className="flex min-h-10 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="h-5 w-5 accent-brick"
+                checked={statusAll || pickedStatuses.includes(status)}
+                disabled={statusAll}
+                onChange={(event) => {
+                  const next = event.target.checked ? [...pickedStatuses, status] : pickedStatuses.filter((item) => item !== status);
+                  setPickedStatuses(next);
+                  setStatusAll(next.length === statusOptions.length);
+                }}
+              />
+              {status}
+            </label>
+          ))}
+        </MultiDropdown>
         {showModules ? (
           <MultiDropdown
             label="Module"

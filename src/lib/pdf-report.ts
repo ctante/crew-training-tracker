@@ -18,11 +18,12 @@ export function generatedOnLabel(now = new Date()) {
 }
 
 export function renderReportPdf(report: PdfReport, now = new Date()): Uint8Array {
-  const page = report.headers.length >= 7 ? LANDSCAPE : PORTRAIT;
   const margin = 40;
   const footerY = 28;
+  let fontSize = 9;
+  let page = neededWidth(report, fontSize) > PORTRAIT.width - margin * 2 || report.headers.length >= 7 ? LANDSCAPE : PORTRAIT;
+  if (neededWidth(report, fontSize) > page.width - margin * 2) fontSize = 8;
   const contentWidth = page.width - margin * 2;
-  const fontSize = report.headers.length >= 8 ? 7.5 : 8.5;
   const titleSize = 18;
   const metaSize = 9;
   const lineGap = 2;
@@ -93,18 +94,31 @@ export function renderReportPdf(report: PdfReport, now = new Date()): Uint8Array
   return buildPdf(pages, page.width, page.height, margin, footerY);
 }
 
-function columnWidths(headers: string[], rows: string[][], total: number, fontSize: number) {
-  const weights = headers.map((header, index) => {
-    const samples = [header, ...rows.slice(0, 40).map((row) => row[index] ?? "")];
-    const longest = samples.reduce((max, value) => Math.max(max, Math.min(value.length, 48)), 4);
-    return longest;
+function neededWidth(report: PdfReport, fontSize: number) {
+  return columnMinimums(report.headers, report.rows, fontSize).reduce((sum, width) => sum + width, 0);
+}
+
+function columnMinimums(headers: string[], rows: string[][], fontSize: number) {
+  return headers.map((header, index) => {
+    const headerWidth = textWidth(header, fontSize, true) + 12;
+    let min = Math.min(headerWidth, 150);
+    const values = [header, ...rows.slice(0, 80).map((row) => row[index] ?? "")];
+    for (const value of values) {
+      for (const word of value.split(/\s+/).filter(Boolean)) {
+        min = Math.max(min, textWidth(word, fontSize, false) + 10);
+      }
+      if (value.length > 0 && value.length <= 28) min = Math.max(min, textWidth(value, fontSize, false) + 12);
+    }
+    return min;
   });
-  const sum = weights.reduce((totalWeight, weight) => totalWeight + weight, 0) || 1;
-  const raw = weights.map((weight) => (weight / sum) * total);
-  const min = Math.min(42, total / headers.length);
-  const widths = raw.map((width) => Math.max(min, width));
-  const used = widths.reduce((totalWidth, width) => totalWidth + width, 0);
-  return widths.map((width) => (width / used) * total);
+}
+
+function columnWidths(headers: string[], rows: string[][], total: number, fontSize: number) {
+  const mins = columnMinimums(headers, rows, fontSize);
+  const sum = mins.reduce((totalWidth, width) => totalWidth + width, 0) || 1;
+  if (sum >= total) return mins.map((width) => (width / sum) * total);
+  const extra = total - sum;
+  return mins.map((width) => width + extra * (width / sum));
 }
 
 function wrapText(value: string, width: number, fontSize: number, bold: boolean) {
@@ -115,33 +129,15 @@ function wrapText(value: string, width: number, fontSize: number, bold: boolean)
   let current = "";
   const limit = Math.max(12, width);
   for (const word of words) {
-    const pieces = splitLong(word, limit, fontSize, bold);
-    for (const piece of pieces) {
-      const next = current ? `${current} ${piece}` : piece;
-      if (textWidth(next, fontSize, bold) <= limit) current = next;
-      else {
-        if (current) lines.push(current);
-        current = piece;
-      }
+    const next = current ? `${current} ${word}` : word;
+    if (!current || textWidth(next, fontSize, bold) <= limit) current = next;
+    else {
+      lines.push(current);
+      current = word;
     }
   }
   if (current) lines.push(current);
   return lines.length ? lines : [""];
-}
-
-function splitLong(word: string, limit: number, fontSize: number, bold: boolean) {
-  if (textWidth(word, fontSize, bold) <= limit) return [word];
-  const pieces: string[] = [];
-  let current = "";
-  for (const char of word) {
-    const next = current + char;
-    if (current && textWidth(next, fontSize, bold) > limit) {
-      pieces.push(current);
-      current = char;
-    } else current = next;
-  }
-  if (current) pieces.push(current);
-  return pieces;
 }
 
 function textWidth(value: string, fontSize: number, bold: boolean) {

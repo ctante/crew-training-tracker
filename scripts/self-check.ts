@@ -36,6 +36,21 @@ async function main() {
   assert.ok(sampleText.includes("(Individual Training System)"));
   assert.ok(sampleText.includes("(Page 1 of "));
   assert.ok(sampleText.includes("(Page 2 of "));
+  const listed = Buffer.from(
+    renderReportPdf({
+      title: "By Module",
+      restaurants: "05207",
+      filters: ["Person: All People", "Modules: Food Safety", "Status: Completed"],
+      headers: ["Restaurant", "Person", "Module", "Status", "Date"],
+      rows: [
+        ["05207", "Zenayda Ortiz", "Food Safety", "Completed", "Nov 2, 2026"],
+        ["05207", "Tony White", "Food Safety", "Not Completed", "Not completed"],
+      ],
+    }),
+  ).toString("latin1");
+  assert.ok(listed.includes("Zenayda Ortiz"));
+  assert.ok(listed.includes("Tony White"));
+  assert.equal(listed.includes("Zenayda Ort)"), false);
   assert.equal(onActiveRoster({ employeeId: null, employee: null }), true);
   assert.equal(onActiveRoster({ employeeId: "e", employee: { active: true } }), true);
   assert.equal(onActiveRoster({ employeeId: "e", employee: { active: false } }), false);
@@ -494,10 +509,25 @@ Zed Unqualified,05207,Shift Manager,No
     assert.ok(byId.scheduleRows.length > 0);
     assert.ok(byId.scheduleRows.every((row) => row.traineeName === sample));
     const scheduleCsv = reportCsv("schedule", byId).csv;
-    assert.ok(scheduleCsv.includes(sample));
+    assert.equal(byId.singlePerson, true);
+    assert.ok(scheduleCsv.includes("Status"));
+    assert.equal(scheduleCsv.includes(";"), false);
+    assert.ok(scheduleCsv.includes(byId.detailLines[0]?.moduleName ?? "Module"));
     for (const row of everyone) {
       if (row.traineeName !== sample) assert.equal(scheduleCsv.includes(row.traineeName), false);
     }
+    const completedOnly = await getReports({
+      storeNumbers: ["05207"],
+      entireOrg: false,
+      range: "all",
+      statuses: ["Completed"],
+    });
+    const completedCsv = reportCsv("modules", completedOnly).csv;
+    assert.equal(completedCsv.includes(";"), false);
+    assert.ok(completedCsv.includes("Completed"));
+    assert.equal(completedCsv.includes("Not completed"), false);
+    const noStatus = reportCsv("modules", await getReports({ storeNumbers: ["05207"], entireOrg: false, range: "all", statuses: [] })).csv;
+    assert.equal(noStatus.split("\n").filter((line) => line.trim()).length, 1);
     for (const row of everyone) {
       if (!row.traineeName.toLowerCase().includes(sample.toLowerCase())) assert.equal(namedCsv.includes(row.traineeName), false);
     }
