@@ -14,6 +14,7 @@ import {
 } from "./access";
 import { SECTIONS, blockStart, canonicalTrainerPosition, compareTrainers, moduleKind, type SectionId } from "./constants";
 import { parseCsv, toCsv } from "./csv";
+import { renderReportPdf } from "./pdf-report";
 import { prisma } from "./db";
 import { linkEmployees, linkedPosition, mapJobTitle, onActiveRoster, rosterPositionForName, visibleLinkedWhere } from "./employees";
 import { assertNotOwnerPassword, matchOwnerLogin } from "./owner";
@@ -1908,7 +1909,27 @@ export async function exportTraineeCsv(id: string) {
   return {
     filename: `its-${trainee.storeNumber}-${slug}.csv`,
     csv: toCsv(rows),
+    trainee,
   };
+}
+
+export async function exportTraineePdf(id: string) {
+  const file = await exportTraineeCsv(id);
+  if (!file) return null;
+  const parsed = parseCsv(file.csv);
+  const bytes = renderReportPdf({
+    title: "Individual Training Schedule",
+    restaurants: `${file.trainee.storeNumber}${file.trainee.storeName ? ` · ${file.trainee.storeName}` : ""}`,
+    filters: [
+      `Trainee: ${file.trainee.name}`,
+      `Path: ${file.trainee.pathLabel}`,
+      `Language: ${file.trainee.language === "es" ? "Spanish" : "English"}`,
+      `Started: ${file.trainee.startDate}`,
+    ],
+    headers: parsed[0] ?? [],
+    rows: parsed.slice(1),
+  });
+  return { filename: file.filename.replace(/\.csv$/, ".pdf"), bytes };
 }
 
 export async function exportAllCsv() {
@@ -1950,6 +1971,22 @@ export async function exportAllCsv() {
     }
   }
   return { filename: "its-progress.csv", csv: toCsv(rows) };
+}
+
+export async function exportAllPdf() {
+  const file = await exportAllCsv();
+  const parsed = parseCsv(file.csv);
+  const headers = parsed[0] ?? [];
+  const rows = parsed.slice(1);
+  const stores = [...new Set(rows.map((row) => row[0]).filter(Boolean))];
+  const bytes = renderReportPdf({
+    title: "Training Progress",
+    restaurants: stores.length ? stores.join(", ") : "None",
+    filters: ["One row per visible module"],
+    headers,
+    rows,
+  });
+  return { filename: "its-progress.pdf", bytes };
 }
 
 export async function exportTemplateCsv(language: "en" | "es") {

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { CollapsibleSections } from "@/components/collapsible-sections";
 import { DateRangeFilters } from "@/components/date-range-filters";
 import { StoreMultiSelect } from "@/components/store-multi-select";
-import { PageHeader, ghostButton } from "@/components/ui";
+import { DownloadChoices } from "@/components/download-choices";
+import { PageHeader } from "@/components/ui";
 import { formatShortDate, many, one, storeLabel, withParams } from "@/lib/format";
 import { getReports, type ReportKind } from "@/lib/reports";
 
@@ -61,9 +62,10 @@ export default async function ReportsPage({
         title={TABS.find((tab) => tab.id === report)?.label ?? "Reports"}
         description={description(report)}
         actions={
-          <a className={ghostButton} href={`/api/reports?${csv.toString()}`}>
-            Download CSV
-          </a>
+          <DownloadChoices
+            csvHref={`/api/reports?${csv.toString()}`}
+            pdfHref={`/api/reports?${new URLSearchParams([...csv.entries(), ["format", "pdf"]]).toString()}`}
+          />
         }
       />
       <div className="mb-4 flex gap-2 overflow-x-auto pb-1">

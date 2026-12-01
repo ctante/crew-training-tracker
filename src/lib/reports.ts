@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { access, allows, canSeeManyStores, isFullAdmin, visibleStoreNumbers } from "./access";
-import { toCsv } from "./csv";
+import { parseCsv, toCsv } from "./csv";
+import { renderReportPdf } from "./pdf-report";
 import { SECTION_TITLES, type SectionId } from "./constants";
 import { prisma } from "./db";
 import { onActiveRoster, visibleLinkedWhere } from "./employees";
@@ -484,4 +485,28 @@ export function reportCsv(kind: ReportKind, data: ReportData): { filename: strin
     [data.completionTotal.storeNumber, String(data.needingPath.length), "", ""],
   ];
   return { filename: "trainees-needing-a-path.csv", csv: toCsv(rows) };
+}
+
+const REPORT_TITLES: Record<ReportKind, string> = {
+  completion: "Completion",
+  overdue: "Overdue",
+  trainers: "Trainers",
+  time: "Time to Complete",
+  modules: "By Module",
+  path: "Needs a Path",
+};
+
+export function reportPdf(kind: ReportKind, data: ReportData) {
+  const table = reportCsv(kind, data);
+  const parsed = parseCsv(table.csv);
+  const headers = parsed[0] ?? [];
+  const rows = parsed.slice(1);
+  const bytes = renderReportPdf({
+    title: REPORT_TITLES[kind],
+    restaurants: data.entireOrg ? "All Restaurants" : data.selected.join(", ") || "None",
+    filters: [data.range === "all" ? "Dates: Current Snapshot" : `Dates: ${data.start} to ${data.end}`],
+    headers,
+    rows,
+  });
+  return { filename: table.filename.replace(/\.csv$/, ".pdf"), bytes };
 }
