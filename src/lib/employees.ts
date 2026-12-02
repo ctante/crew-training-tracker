@@ -106,30 +106,44 @@ export function readRosterTable(table: string[][]) {
   }
   const idCol = columnIndex(headers, ["employee_id", "employee id", "external id"]);
   const activeCol = columnIndex(headers, ["active"]);
-  const people = table.slice(1).flatMap((row) => {
+  const people: {
+    store: string;
+    name: string;
+    position: string;
+    employeeId: string;
+    active: boolean;
+    row: number;
+  }[] = [];
+  const skipped: { store: string; row: number }[] = [];
+  table.slice(1).forEach((row, index) => {
     const store = (row[storeCol] ?? "").trim();
     const combined = nameCol >= 0 ? (row[nameCol] ?? "").trim() : `${row[firstCol] ?? ""} ${row[lastCol] ?? ""}`.trim();
     const name = combined.replace(/\s+/g, " ");
-    if (!store || name.length < 2) return [];
-    return [
-      {
-        store,
-        name,
-        position: mapJobTitle(row[jobCol] ?? ""),
-        employeeId: idCol >= 0 ? (row[idCol] ?? "").trim() : "",
-        active: activeCol >= 0 ? activeFlag(row[activeCol]) : true,
-      },
-    ];
+    if (!store) return;
+    const fileRow = index + 2;
+    if (isPlaceholderName(name)) {
+      skipped.push({ store: normalizeStoreNumber(store), row: fileRow });
+      return;
+    }
+    people.push({
+      store,
+      name,
+      position: mapJobTitle(row[jobCol] ?? ""),
+      employeeId: idCol >= 0 ? (row[idCol] ?? "").trim() : "",
+      active: activeCol >= 0 ? activeFlag(row[activeCol]) : true,
+      row: fileRow,
+    });
   });
-  return people;
+  return { people, skipped };
 }
 
 export function parseRosterCsv(text: string): SnapshotPerson[] {
-  return readRosterTable(parseCsv(text)).map((row) => ({
+  return readRosterTable(parseCsv(text)).people.map((row) => ({
     store: row.store,
     name: row.name,
     employeeId: row.employeeId || undefined,
     position: row.position,
+    row: row.row,
   }));
 }
 
@@ -146,6 +160,63 @@ export function nameShape(name: string): NameShape {
     .trim();
   const tokens = loose.split(" ").filter(Boolean);
   return { loose, tokens, significant: tokens.filter((token) => token.length > 1) };
+}
+
+const PLACEHOLDER_WORDS = new Set(["undefined", "null", "nan", "none"]);
+
+export function isPlaceholderName(name: string) {
+  const cleaned = name.trim().replace(/\s+/g, " ");
+  if (cleaned.length < 2) return true;
+  return cleaned
+    .toLowerCase()
+    .split(/\s+/)
+    .some((word) => PLACEHOLDER_WORDS.has(word.replace(/[^a-z]/g, "")));
+}
+
+export function fuzzyNameKey(name: string) {
+  return name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[-–—]/g, " ")
+    .replace(/[^a-z\s]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function editDistance(left: string, right: string) {
+  if (left === right) return 0;
+  const gap = Math.abs(left.length - right.length);
+  if (gap > 2) return gap;
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i += 1) {
+    const current = [i];
+    for (let j = 1; j <= right.length; j += 1) {
+      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
+      current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + cost);
+    }
+    previous = current;
+  }
+  return previous[right.length];
+}
+
+export function rosterNamesLikelySame(leftName: string, rightName: string) {
+  const left = fuzzyNameKey(leftName);
+  const right = fuzzyNameKey(rightName);
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const limit = left.length < 8 || right.length < 8 ? 1 : 2;
+  if (editDistance(left, right) <= limit) return true;
+  const leftTokens = left.split(" ").filter(Boolean);
+  const rightTokens = right.split(" ").filter(Boolean);
+  if (!leftTokens.length || !rightTokens.length) return false;
+  const sameEnds = leftTokens[0] === rightTokens[0] && leftTokens.at(-1) === rightTokens.at(-1);
+  if (sameEnds && leftTokens.length >= 2 && rightTokens.length >= 2) {
+    const shorter = leftTokens.length <= rightTokens.length ? leftTokens : rightTokens;
+    const longer = shorter === leftTokens ? rightTokens : leftTokens;
+    if (shorter.every((token) => longer.includes(token))) return true;
+  }
+  return leftTokens.at(-1) === rightTokens.at(-1) && editDistance(leftTokens[0], rightTokens[0]) <= 1;
 }
 
 export function namesMatch(leftName: string, rightName: string) {
@@ -223,9 +294,48 @@ export async function showInactiveEmployees(requested: boolean) {
   return isFullAdmin(who);
 }
 
-type SnapshotPerson = { store: string; employeeId?: string; name: string; position?: string };
+type SnapshotPerson = { store: string; employeeId?: string; name: string; position?: string; row?: number };
 
-export async function syncEmployeeSnapshot(rows: SnapshotPerson[]) {
+function recentEnough(person: { active: boolean; lastSyncedAt: Date | null; updatedAt: Date }, now: Date) {
+  if (person.active) return true;
+  const stamp = person.lastSyncedAt ?? person.updatedAt;
+  return now.getTime() - stamp.getTime() <= 30 * 24 * 60 * 60 * 1000;
+}
+
+export async function syncEmployeeSnapshot(rows: SnapshotPerson[], extraSkipped: { store: string; row: number }[] = []) {
+  const skipped: { store: string; row: number }[] = extraSkipped.map((row) => ({
+    store: normalizeStoreNumber(row.store),
+    row: row.row,
+  }));
+  const usable: SnapshotPerson[] = [];
+  rows.forEach((row, index) => {
+    const name = row.name.trim().replace(/\s+/g, " ");
+    const store = normalizeStoreNumber(row.store);
+    const fileRow = row.row ?? index + 1;
+    if (isPlaceholderName(name)) skipped.push({ store, row: fileRow });
+    else usable.push({ ...row, name, store });
+  });
+  const total = usable.length + skipped.length;
+  if (usable.length === 0 || (total > 0 && skipped.length / total > 0.02)) {
+    return {
+      rejected: true as const,
+      error: usable.length === 0 ? "The roster file has no usable names. Nothing was changed." : "Too many placeholder names. Nothing was changed.",
+      skipped,
+      possibleDuplicates: [] as { store: string; name: string; candidates: string[] }[],
+      added: 0,
+      updated: 0,
+      deactivated: 0,
+      reactivated: 0,
+      corrected: 0,
+      corrections: [] as { store: string; kind: string; fromName: string; toName: string; position: string; note: string }[],
+      ambiguous: [] as { store: string; kind: string; name: string; candidates: string[] }[],
+      blankBefore: 0,
+      blankAfter: 0,
+      byStore: [] as { store: string; active: number; inactive: number }[],
+      hidden: [] as { kind: string; store: string; name: string }[],
+    };
+  }
+  const skipDeactivate = new Set(skipped.map((row) => row.store));
   const stores = await prisma.store.findMany();
   const byNumber = new Map(stores.map((store) => [store.number, store]));
   const now = new Date();
@@ -237,11 +347,12 @@ export async function syncEmployeeSnapshot(rows: SnapshotPerson[]) {
   let corrected = 0;
   const corrections: { store: string; kind: string; fromName: string; toName: string; position: string; note: string }[] = [];
   const ambiguous: { store: string; kind: string; name: string; candidates: string[] }[] = [];
+  const possibleDuplicates: { store: string; name: string; candidates: string[] }[] = [];
   const pending: { storeId: string; storeNumber: string; name: string; position: string; externalId: string | null }[] = [];
   const seenByStore = new Map<string, Set<string>>();
   const cache = new Map<string, Awaited<ReturnType<typeof prisma.employee.findMany>>>();
 
-  for (const row of rows) {
+  for (const row of usable) {
     const number = normalizeStoreNumber(row.store);
     const store = byNumber.get(number);
     const name = row.name.trim().replace(/\s+/g, " ");
@@ -296,36 +407,51 @@ export async function syncEmployeeSnapshot(rows: SnapshotPerson[]) {
   for (const [storeId, rowsForStore] of pendingByStore) {
     const people = cache.get(storeId) ?? [];
     const seen = seenByStore.get(storeId) ?? new Set<string>();
-    const manuals = people.filter((person) => person.source === "manual" && !seen.has(person.id));
-    const paired = uniqueNameMatches(rowsForStore, manuals);
-    const usedRows = new Set(paired.pairs.map((pair) => pair.left));
-    for (const pair of paired.pairs) {
-      const nextName = chooseDisplayName(pair.left.name, pair.right.name);
+    const candidates = people.filter((person) => !seen.has(person.id) && recentEnough(person, now));
+    const hits = rowsForStore.map((row) => ({
+      row,
+      matches: candidates.filter((person) => rosterNamesLikelySame(row.name, person.name)),
+    }));
+    const candidateUse = new Map<string, number>();
+    for (const hit of hits) {
+      for (const match of hit.matches) candidateUse.set(match.id, (candidateUse.get(match.id) ?? 0) + 1);
+    }
+    const usedRows = new Set<(typeof rowsForStore)[number]>();
+    for (const hit of hits) {
+      const unique = hit.matches.length === 1 && candidateUse.get(hit.matches[0].id) === 1 ? hit.matches[0] : null;
+      if (!unique) {
+        if (hit.matches.length > 0) {
+          const names = [...new Set(hit.matches.map((match) => match.name))];
+          possibleDuplicates.push({ store: hit.row.storeNumber, name: hit.row.name, candidates: names });
+          ambiguous.push({ store: hit.row.storeNumber, kind: "employee", name: hit.row.name, candidates: names });
+        }
+        continue;
+      }
+      const nextName = titleCasePersonName(hit.row.name);
+      const position = hit.row.position || unique.position;
       await prisma.employee.update({
-        where: { id: pair.right.id },
+        where: { id: unique.id },
         data: {
           name: nextName,
-          position: pair.left.position || pair.right.position,
+          position,
           active: true,
-          externalId: pair.left.externalId ?? pair.right.externalId,
+          externalId: hit.row.externalId ?? unique.externalId,
           source: "qsrsoft",
           lastSyncedAt: now,
         },
       });
       corrected += 1;
       corrections.push({
-        store: pair.left.storeNumber,
+        store: hit.row.storeNumber,
         kind: "employee",
-        fromName: pair.right.name,
+        fromName: unique.name,
         toName: nextName,
-        position: pair.left.position || pair.right.position,
+        position,
         note: "",
       });
-      seen.add(pair.right.id);
-      Object.assign(pair.right, { name: nextName, active: true, source: "qsrsoft" });
-    }
-    for (const skip of paired.ambiguous) {
-      ambiguous.push({ store: rowsForStore[0]?.storeNumber ?? "", kind: "employee", name: skip.name, candidates: skip.candidates });
+      seen.add(unique.id);
+      usedRows.add(hit.row);
+      Object.assign(unique, { name: nextName, position, active: true, source: "qsrsoft", externalId: hit.row.externalId ?? unique.externalId });
     }
     const creating = rowsForStore.filter((row) => !usedRows.has(row));
     if (creating.length) {
@@ -352,6 +478,8 @@ export async function syncEmployeeSnapshot(rows: SnapshotPerson[]) {
   }
 
   for (const [storeId, seen] of seenByStore) {
+    const storeNumber = stores.find((store) => store.id === storeId)?.number;
+    if (storeNumber && skipDeactivate.has(storeNumber)) continue;
     const retired = await prisma.employee.updateMany({
       where: { storeId, active: true, id: { notIn: [...seen] } },
       data: { active: false, lastSyncedAt: now },
@@ -388,7 +516,7 @@ export async function syncEmployeeSnapshot(rows: SnapshotPerson[]) {
   }
   const report = await rosterReport();
   const blankAfter = await prisma.employee.count({ where: { position: "" } });
-  return { added, updated, deactivated, reactivated, corrected, corrections, ambiguous, blankBefore, blankAfter, ...report };
+  return { rejected: false as const, skipped, possibleDuplicates, added, updated, deactivated, reactivated, corrected, corrections, ambiguous, blankBefore, blankAfter, ...report };
 }
 
 async function rosterReport() {
@@ -553,7 +681,7 @@ function activeFlag(value: string | undefined) {
 export async function importEmployeeCsv(csv: string) {
   const who = await access();
   if (!isFullAdmin(who)) throw new Error("Only an admin can import employees.");
-  const snapshot = readRosterTable(parseCsv(csv));
+  const snapshot = readRosterTable(parseCsv(csv)).people;
   const saved = await saveEmployeeRows(snapshot, "manual");
   await refreshRosterPositions();
   return saved;
