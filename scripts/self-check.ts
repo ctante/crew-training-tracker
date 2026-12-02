@@ -4,7 +4,7 @@ import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrain
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
 import { getReports, reportCsv, reportPdf } from "../src/lib/reports";
-import { chooseDisplayName, employeeOnRosterList, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
+import { chooseDisplayName, employeeOnRosterList, isPlaceholderName, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, rosterNamesLikelySame, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
 import { addDevelopmentPerson, addDevelopmentWork, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
@@ -1436,6 +1436,137 @@ Zed Unqualified,05207,Shift Manager,No
   assert.equal(ambiguous.traineesAmbiguous >= 1, true);
   await prisma.trainee.delete({ where: { id: linkTrainee.id } });
   await prisma.employee.deleteMany({ where: { storeId: syncStore.id, name: { in: ["Sync Person", "Other Sync"] } } });
+
+  assert.equal(rosterNamesLikelySame("Ahmad Paterson", "Ahmad Patterson"), true);
+  assert.equal(rosterNamesLikelySame("Ahmad Patterson", "Ahmad Abdullah Patterson"), true);
+  assert.equal(rosterNamesLikelySame("Yamileth Benitez", "Yamileth Palma"), false);
+  assert.equal(isPlaceholderName("undefined undefined"), true);
+  assert.equal(isPlaceholderName("Ann"), false);
+  const fuzzyStore = syncStore;
+  const misspelled = await prisma.employee.create({
+    data: { storeId: fuzzyStore.id, name: "Ahmad Patterson", position: "Crew", source: "manual", active: true },
+  });
+  const middle = await prisma.employee.create({
+    data: { storeId: fuzzyStore.id, name: "Nora Hale", position: "Crew", source: "manual", active: true },
+  });
+  const similarA = await prisma.employee.create({
+    data: { storeId: fuzzyStore.id, name: "Jon Smith", position: "Crew", source: "manual", active: true },
+  });
+  const similarB = await prisma.employee.create({
+    data: { storeId: fuzzyStore.id, name: "Jan Smith", position: "Crew", source: "manual", active: true },
+  });
+  const keptCase = await prisma.employee.create({
+    data: { storeId: fuzzyStore.id, name: "Sync Case Person", position: "Crew", source: "qsrsoft", active: true, externalId: "self-check-case" },
+  });
+  const handTyped = await prisma.employee.create({
+    data: { storeId: fuzzyStore.id, name: "Hand Entered Hire", position: "Crew", source: "manual", active: true },
+  });
+  const listedPerson = await prisma.employee.create({
+    data: { storeId: fuzzyStore.id, name: "Listed Person", position: "Crew", source: "manual", active: true },
+  });
+  const palma = await prisma.employee.create({
+    data: { storeId: fuzzyStore.id, name: "Yamileth Palma", position: "Crew", source: "manual", active: true },
+  });
+  try {
+    const spell = await syncEmployeeSnapshot([
+      { store: fuzzyStore.number, name: "Ahmad Paterson", position: "Crew Person" },
+      { store: fuzzyStore.number, name: "Nora Jane Hale", position: "Crew" },
+      { store: fuzzyStore.number, name: "Jon Smyth", position: "Crew" },
+      { store: fuzzyStore.number, name: "Sync Case Person", position: "Crew" },
+      { store: fuzzyStore.number, name: "Listed Person", position: "Crew" },
+      { store: fuzzyStore.number, name: "Hand Entered Hire", position: "Crew" },
+      { store: fuzzyStore.number, name: "Yamileth Palma", position: "Crew" },
+      { store: fuzzyStore.number, name: "Yamileth Benitez", position: "Crew" },
+    ]);
+    assert.equal(spell.rejected, false);
+    const fixedSpell = await prisma.employee.findUniqueOrThrow({ where: { id: misspelled.id } });
+    assert.equal(fixedSpell.name, "Ahmad Paterson");
+    assert.equal(fixedSpell.active, true);
+    const fixedMiddle = await prisma.employee.findUniqueOrThrow({ where: { id: middle.id } });
+    assert.equal(fixedMiddle.name, "Nora Jane Hale");
+    assert.equal(fixedMiddle.id, middle.id);
+    const stillJon = await prisma.employee.findUniqueOrThrow({ where: { id: similarA.id } });
+    const stillJan = await prisma.employee.findUniqueOrThrow({ where: { id: similarB.id } });
+    assert.equal(stillJon.name, "Jon Smith");
+    assert.equal(stillJan.name, "Jan Smith");
+    const createdSmyth = await prisma.employee.findFirst({ where: { storeId: fuzzyStore.id, name: "Jon Smyth" } });
+    assert.ok(createdSmyth);
+    assert.ok(spell.possibleDuplicates.some((row) => row.name === "Jon Smyth" && row.candidates.includes("Jon Smith") && row.candidates.includes("Jan Smith")));
+    const caseRow = await prisma.employee.findUniqueOrThrow({ where: { id: keptCase.id } });
+    const caseSync = await syncEmployeeSnapshot([
+      { store: fuzzyStore.number, employeeId: "self-check-case", name: "sync case person", position: "Crew" },
+      { store: fuzzyStore.number, name: "Ahmad Paterson", position: "Crew Person" },
+      { store: fuzzyStore.number, name: "Nora Jane Hale", position: "Crew" },
+      { store: fuzzyStore.number, name: "Jon Smith", position: "Crew" },
+      { store: fuzzyStore.number, name: "Jan Smith", position: "Crew" },
+      { store: fuzzyStore.number, name: "Listed Person", position: "Crew" },
+      { store: fuzzyStore.number, name: "Hand Entered Hire", position: "Crew" },
+      { store: fuzzyStore.number, name: "Yamileth Palma", position: "Crew" },
+      { store: fuzzyStore.number, name: "Yamileth Benitez", position: "Crew" },
+      { store: fuzzyStore.number, name: "Jon Smyth", position: "Crew" },
+    ]);
+    assert.equal(caseSync.rejected, false);
+    const caseAfter = await prisma.employee.findUniqueOrThrow({ where: { id: caseRow.id } });
+    assert.equal(caseAfter.name, "Sync Case Person");
+    const placeholder = await syncEmployeeSnapshot([
+      ...Array.from({ length: 60 }, () => ({ store: fuzzyStore.number, name: "Listed Person", position: "Crew" })),
+      { store: fuzzyStore.number, name: "undefined undefined", position: "Crew" },
+    ]);
+    assert.equal(placeholder.rejected, false);
+    assert.equal(placeholder.skipped.length, 1);
+    assert.equal("name" in placeholder.skipped[0], false);
+    assert.equal(placeholder.skipped[0].store, fuzzyStore.number);
+    assert.equal(placeholder.deactivated, 0);
+    const handAfter = await prisma.employee.findUniqueOrThrow({ where: { id: handTyped.id } });
+    assert.equal(handAfter.active, true);
+    assert.equal(handAfter.name, "Hand Entered Hire");
+    const benitez = await prisma.employee.findFirstOrThrow({ where: { storeId: fuzzyStore.id, name: "Yamileth Benitez" } });
+    const palmaAfter = await prisma.employee.findUniqueOrThrow({ where: { id: palma.id } });
+    assert.notEqual(benitez.id, palmaAfter.id);
+    assert.equal(palmaAfter.name, "Yamileth Palma");
+    const correction = await prisma.rosterCorrection.findFirst({
+      where: { storeNumber: fuzzyStore.number, fromName: "Ahmad Patterson", toName: "Ahmad Paterson" },
+    });
+    assert.ok(correction);
+    const blocked = await syncEmployeeSnapshot([
+      { store: fuzzyStore.number, name: "undefined undefined", position: "Crew" },
+      { store: fuzzyStore.number, name: "none", position: "Crew" },
+      { store: fuzzyStore.number, name: "Real Person", position: "Crew" },
+    ]);
+    assert.equal(blocked.rejected, true);
+    assert.equal(await prisma.employee.count({ where: { storeId: fuzzyStore.id, name: "Real Person" } }), 0);
+  } finally {
+    await prisma.rosterCorrection.deleteMany({
+      where: {
+        storeNumber: fuzzyStore.number,
+        OR: [
+          { fromName: { in: ["Ahmad Patterson", "Nora Hale", "Jon Smyth", "Yamileth Benitez"] } },
+          { toName: { in: ["Ahmad Paterson", "Nora Jane Hale", "Jon Smyth"] } },
+        ],
+      },
+    });
+    await prisma.employee.deleteMany({
+      where: {
+        storeId: fuzzyStore.id,
+        name: {
+          in: [
+            "Ahmad Patterson",
+            "Ahmad Paterson",
+            "Nora Hale",
+            "Nora Jane Hale",
+            "Jon Smith",
+            "Jan Smith",
+            "Jon Smyth",
+            "Sync Case Person",
+            "Hand Entered Hire",
+            "Listed Person",
+            "Yamileth Palma",
+            "Yamileth Benitez",
+          ],
+        },
+      },
+    });
+  }
 
   const paths = await prisma.trainee.groupBy({ by: ["path"], _count: { _all: true } });
   console.log("Local path counts:", paths.map((row) => `${row.path ?? "unset"}=${row._count._all}`).join(", "));
