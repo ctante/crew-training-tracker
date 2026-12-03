@@ -362,9 +362,9 @@ function ResultTable({ headers, rows }: { headers: string[]; rows: string[][] })
 
 function description(report: ReportKind) {
   if (report === "completion") return "Trainees, average percent complete, finished and still active, still in progress, and overdue sessions.";
-  if (report === "overdue") return "Sessions dated before today that are not done. A date range keeps only sessions inside those dates.";
-  if (report === "trainers") return "Sessions marked done in the selected dates, counted for each trainer.";
-  if (report === "time") return "Days from the start date to Foundation done, and to the first path done. A date range keeps people who finished Foundation or a path in those dates.";
+  if (report === "overdue") return "Sessions dated before today that are not completed. A date range keeps only sessions inside those dates.";
+  if (report === "trainers") return "Sessions marked completed in the selected dates, counted for each trainer.";
+  if (report === "time") return "Days from the start date to Foundation completed, and to the first path completed. A date range keeps people who finished Foundation or a path in those dates.";
   if (report === "modules") return "Each module for the selected people whose path includes it.";
   if (report === "schedule") return "The Individual Training Schedule for the selected people. Finished paths stay hidden, the same as on the person's page.";
   return "Trainees who still need a Service or Production path.";
