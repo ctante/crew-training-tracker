@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { markModuleLinkOkAction, moveModuleAction, moveModuleSectionAction, removeModuleAction, restoreModuleAction, retranslateModuleAction, saveModuleAction } from "@/app/actions";
 import { LinkHint, ModuleLinks } from "@/components/module-links";
 import { Flag, fieldClass, ghostButton, primaryButton } from "@/components/ui";
+import { Disclosure } from "@/components/disclosure";
 import { SECTIONS, type SectionId } from "@/lib/constants";
 import { splitTitles } from "@/lib/format";
 import { sectionTitle, type ModuleTemplate } from "@/lib/types";
@@ -79,9 +80,11 @@ export function ModuleEditor({ modules, language }: { modules: ModuleTemplate[];
                 aria-expanded={open}
                 onClick={() => setSectionsOpen((current) => ({ ...current, [section]: !sectionIsOpen(section, rows.length) }))}
               >
-                <span className="font-display text-2xl">{sectionTitle(language, section)}</span>
+                <Disclosure open={open} className="min-w-0 items-baseline">
+                  <span className="font-display text-2xl">{sectionTitle(language, section)}</span>
+                </Disclosure>
                 <span className="text-sm font-semibold text-ink/60">
-                  {rows.length} {rows.length === 1 ? "module" : "modules"} · {open ? "Hide" : "Show"}
+                  {rows.length} {rows.length === 1 ? "module" : "modules"}
                 </span>
               </button>
               {open ? (
@@ -116,11 +119,12 @@ export function ModuleEditor({ modules, language }: { modules: ModuleTemplate[];
               setSectionsOpen((current) => ({ ...current, archived: !sectionIsOpen("archived", archived.length) }))
             }
           >
-            <span>
-              <span className="font-display text-2xl">Archived</span>
-              <span className="mt-1 block text-sm font-normal text-ink/60">Hidden from schedules. Progress already recorded stays in the database.</span>
-            </span>
-            <span className="text-sm font-semibold text-ink/60">{sectionIsOpen("archived", archived.length) ? "Hide" : "Show"}</span>
+            <Disclosure open={sectionIsOpen("archived", archived.length)} className="min-w-0">
+              <span>
+                <span className="font-display text-2xl">Archived</span>
+                <span className="mt-1 block text-sm font-normal text-ink/60">Hidden from schedules. Progress already recorded stays in the database.</span>
+              </span>
+            </Disclosure>
           </button>
           {sectionIsOpen("archived", archived.length) ? (
             <div className="space-y-3 px-3 pb-3">
@@ -207,14 +211,17 @@ function ModuleForm({
     >
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="min-w-0 flex-1 text-left" aria-expanded={open} onClick={onToggle}>
-          <span className="text-xs font-semibold text-ink/45">
-            {String(module.sortOrder).padStart(2, "0")}
-            {timeLabel ? ` · ${timeLabel}` : ""}
-            {videoCount ? ` · ${videoCount} videos` : ""}
-            {credit ? ` · ${credit}` : ""}
-          </span>
-          <span className="block text-lg font-semibold leading-snug">{name}</span>
-          <span className="text-xs font-semibold text-campus">{open ? "Hide" : "Edit"}</span>
+          <Disclosure open={open}>
+            <span>
+              <span className="text-xs font-semibold text-ink/45">
+                {String(module.sortOrder).padStart(2, "0")}
+                {timeLabel ? ` · ${timeLabel}` : ""}
+                {videoCount ? ` · ${videoCount} videos` : ""}
+                {credit ? ` · ${credit}` : ""}
+              </span>
+              <span className="block text-lg font-semibold leading-snug">{name}</span>
+            </span>
+          </Disclosure>
         </button>
         <Flag kind={module.kind === "campus" ? "campus" : module.kind === "app" ? "app" : "floor"}>
           {module.kind === "campus" ? "Campus" : module.kind === "app" ? "App check" : "On the floor"}

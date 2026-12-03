@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { ghostButton } from "@/components/ui";
+import { Disclosure } from "@/components/disclosure";
 
 export function CollapsibleSections({
   sections,
@@ -48,7 +49,9 @@ export function CollapsibleSections({
                 aria-expanded={expanded}
                 onClick={() => setOpen((current) => ({ ...current, [section.id]: !expanded }))}
               >
-                <span className="font-display text-2xl">{section.title}</span>
+                <Disclosure open={expanded} className="min-w-0 items-baseline">
+                  <span className="font-display text-2xl">{section.title}</span>
+                </Disclosure>
                 <span className="text-sm font-semibold">{section.count}</span>
               </button>
               <div className={expanded ? "px-4 pb-4" : "hidden px-4 pb-4 print:block"}>{section.body}</div>

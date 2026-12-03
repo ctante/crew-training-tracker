@@ -28,7 +28,6 @@ export default async function HelpPage() {
         }
       />
       <CollapsibleSections
-        startOpen={[mine]}
         sections={guides.map((guide) => ({
           id: guide.id,
           title: guide.id === mine ? `${guide.title} · Your Role` : guide.title,

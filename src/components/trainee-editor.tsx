@@ -138,7 +138,7 @@ function ModuleCard({
         <ModuleLinks link={module.link} />
         {module.videoTitles.length > 0 ? (
           <details className="text-sm">
-            <summary className="cursor-pointer font-semibold text-campus">Video titles</summary>
+            <summary className="disclosure font-semibold text-campus">Video titles</summary>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-ink/80">
               {module.videoTitles.map((title) => (
                 <li key={title}>{title}</li>
