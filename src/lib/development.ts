@@ -4,6 +4,7 @@ import { access, allows, assertPermission, isFullAdmin, seesStoreId, visibleStor
 import { canonicalTrainerPosition, compareTrainers, developmentPosition } from "./constants";
 import { parseCsv, toCsv } from "./csv";
 import { renderReportPdf } from "./pdf-report";
+import { listDate } from "./reports";
 import { prisma } from "./db";
 import {
   convertHours,
@@ -313,7 +314,10 @@ export async function getDevelopment(filters: {
   const sections: DevelopmentStoreWeek[] = stores.map((store) => {
     const storeWeeks = weeksByStore.get(store.id) ?? [];
     const entries = storeWeeks.flatMap((week) => week.entries);
-    const notes = storeWeeks.map((week) => week.notes.trim()).filter(Boolean).join("\n");
+    const noteEntries = storeWeeks
+      .map((week) => ({ date: week.date || week.weekStart, notes: week.notes.trim() }))
+      .filter((note) => note.notes);
+    const notes = noteEntries.map((note) => note.notes).join("\n");
     const atStore = staff
       .filter((person) => person.storeId === store.id)
       .filter((person) => {
@@ -389,6 +393,7 @@ export async function getDevelopment(filters: {
       id: store.id,
       number: store.number,
       notes,
+      noteEntries,
       hoursTotal: people.reduce((sum, person) => sum + developmentHours(person.hours), 0),
       people,
     };
@@ -655,11 +660,15 @@ export async function developmentCsv(filters: {
       }
       rows.push(
         singlePerson
-          ? [person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", data.label, status]
-          : [store.number, person.name || "—", person.position, person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", data.label, status],
+          ? [person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", listDate(person.date), status]
+          : [store.number, person.name || "—", person.position, person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", listDate(person.date), status],
       );
     }
-    if (store.notes && !singlePerson && !filters.activities) rows.push(["Store note", store.number, "", store.notes, "", "", data.label, ""]);
+    if (!singlePerson && !filters.activities) {
+      for (const note of store.noteEntries) {
+        rows.push(["Store note", store.number, "", note.notes, "", "", listDate(note.date), ""]);
+      }
+    }
   }
   const span = data.selectedStores.length === 1 ? data.selectedStores[0] : data.selectedStores.length ? "selected-stores" : "no-stores";
   const restaurants = filters.none

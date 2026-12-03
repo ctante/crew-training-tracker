@@ -3,7 +3,7 @@ import { compareTrainers, trainerPositionRank } from "../src/lib/constants";
 import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getRosterPage, getSchedule, getScheduledSessions, getSignOffRoster, getTrainee, markModuleLinkOk, matchLogin, updateProgress, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
-import { getReports, reportCsv, reportPdf } from "../src/lib/reports";
+import { getReports, listDate, reportCsv, reportPdf } from "../src/lib/reports";
 import { chooseDisplayName, employeeOnRosterList, isPlaceholderName, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, rosterNamesLikelySame, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { addDays, daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
@@ -1394,7 +1394,15 @@ Zed Unqualified,05207,Shift Manager,No
     const openReport = await developmentCsv({ store: "05207", allDates: true, typeLabel: "Manager Development" });
     assert.ok(openReport.csv.includes("No Trainer"));
     assert.ok(openReport.csv.includes("—"));
-    assert.ok(openReport.filters.some((line) => line.includes("All Dates")));
+    assert.ok(openReport.csv.includes(listDate(due)));
+    assert.equal(openReport.csv.includes("Week of"), false);
+    assert.ok(openReport.filters.some((line) => line.startsWith("Date: All Dates")));
+    const notedWeek = await prisma.developmentWeek.findFirstOrThrow({ where: { storeId: developmentStore.id, weekStart: mondayOf(due) } });
+    await prisma.developmentWeek.update({ where: { id: notedWeek.id }, data: { notes: "Store note check" } });
+    const noted = await developmentCsv({ store: "05207", from: due, to: due, typeLabel: "Manager Development" });
+    assert.ok(noted.csv.includes("Store note check"));
+    assert.ok(noted.csv.includes(listDate(notedWeek.date || mondayOf(due))));
+    assert.ok(noted.filters.some((line) => line.startsWith(`Date: ${due} to ${due}`)));
     await updateDevelopmentEntry(openRow.id, {
       storeId: developmentStore.id,
       staffId: developmentPerson.id,
@@ -1422,6 +1430,8 @@ Zed Unqualified,05207,Shift Manager,No
       typeLabel: "Manager Development",
     });
     assert.ok(ranged.csv.includes("Trainer Cleared"));
+    assert.ok(ranged.csv.includes(listDate(due)));
+    assert.equal(ranged.csv.includes("Week of"), false);
     assert.ok(ranged.filters.some((line) => line.includes(`${due} to ${due}`)));
     await deleteDevelopmentEntry(openRow.id);
     assert.equal(await prisma.developmentEntry.findUnique({ where: { id: openRow.id } }), null);

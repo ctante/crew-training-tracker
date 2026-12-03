@@ -143,7 +143,7 @@ export type DetailLine = {
   sortOrder: number;
 };
 
-function listDate(iso: string) {
+export function listDate(iso: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
   const [year, month, day] = iso.split("-");
   return `${LIST_MONTHS[Number(month) - 1]} ${Number(day)}, ${year}`;
