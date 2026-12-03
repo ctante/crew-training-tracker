@@ -9,6 +9,7 @@ import {
   updateDevelopmentPersonAction,
 } from "@/app/actions";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
+import { Disclosure } from "@/components/disclosure";
 import { MAPPED_POSITIONS } from "@/lib/constants";
 import { DEVELOPMENT_ACTIVITY, HOUR_CHOICES, developmentDayHeading, developmentHours, formatHourTotal, type DevelopmentPerson, type DevelopmentStoreWeek } from "@/lib/development-hours";
 
@@ -270,7 +271,7 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
         ) : null}
         <div className="space-y-4">
           {visible.map((item) => {
-            const expanded = open[item.id] !== false;
+            const expanded = open[item.id] === true;
             return (
               <section key={item.id} className="rounded-3xl border border-line bg-card print:break-inside-avoid print:border-0">
                 <button
@@ -279,7 +280,9 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
                   aria-expanded={expanded}
                   onClick={() => setOpen((current) => ({ ...current, [item.id]: !expanded }))}
                 >
-                  <span className="font-display text-3xl">{item.number}</span>
+                  <Disclosure open={expanded} className="font-display text-3xl">
+                    {item.number}
+                  </Disclosure>
                   <span className="text-sm font-semibold">
                     {new Set(item.people.map((person) => person.id)).size}{" "}
                     {new Set(item.people.map((person) => person.id)).size === 1 ? "person" : "people"} · {formatHourTotal(item.hoursTotal)} hours

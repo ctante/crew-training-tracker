@@ -182,7 +182,6 @@ export function BulkSignOff({
           ) : grouped ? (
             <div className="mt-3">
               <CollapsibleSections
-                startOpen={storeGroups.map((group) => group.number)}
                 sections={storeGroups.map((group) => ({
                   id: group.number,
                   title: group.number,
@@ -241,7 +240,6 @@ export function BulkSignOff({
         {mode === "modules" ? (
           <div className="mt-4">
             <CollapsibleSections
-              startOpen={sections.map((group) => group.section)}
               sections={sections.map((group) => ({
                 id: group.section,
                 title: SECTION_TITLES.en[group.section as SectionId],

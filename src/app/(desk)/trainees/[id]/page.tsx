@@ -145,7 +145,7 @@ export default async function TraineePage({
 
       {canEdit || canDeactivate ? (
       <details className="mt-4 rounded-3xl border border-line bg-card p-4">
-        <summary className="cursor-pointer font-semibold">Edit trainee, language, or status</summary>
+        <summary className="disclosure font-semibold">Edit trainee, language, or status</summary>
         <form action={updateTraineeAction} className="mt-4 grid gap-3 sm:grid-cols-2">
           <input type="hidden" name="id" value={trainee.id} />
           {canEdit ? (

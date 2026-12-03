@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Disclosure } from "@/components/disclosure";
 import { cx } from "@/lib/format";
 import { activeNavHref, MAIN_NAV, type NavItem, type NavNode } from "@/lib/navigation";
 
@@ -51,8 +52,7 @@ export function SideNav({
               aria-expanded={isOpen(node.label)}
               onClick={() => setOpen((current) => ({ ...current, [node.label]: !isOpen(node.label) }))}
             >
-              {node.label}
-              <span aria-hidden="true">{isOpen(node.label) ? "▾" : "▸"}</span>
+              <Disclosure open={isOpen(node.label)}>{node.label}</Disclosure>
             </button>
             {isOpen(node.label) ? (
               <div className="ml-3 space-y-1 border-l border-white/15 pl-2">
@@ -105,7 +105,7 @@ export function TabNav({
         aria-expanded={menuOpen}
         onClick={() => setMenuOpen((value) => !value)}
       >
-        {menuOpen ? "Close Menu" : "Menu"}
+        <Disclosure open={menuOpen}>{menuOpen ? "Close Menu" : "Menu"}</Disclosure>
       </button>
     </div>
   );

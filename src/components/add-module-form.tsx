@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { addModuleAction, previewSpanishAction } from "@/app/actions";
 import { LinkHint, ModuleLinks } from "@/components/module-links";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
+import { Disclosure } from "@/components/disclosure";
 
 export function AddModuleForm({ language }: { language: "en" | "es" }) {
   const [open, setOpen] = useState(false);
@@ -23,8 +24,8 @@ export function AddModuleForm({ language }: { language: "en" | "es" }) {
 
   if (!open) {
     return (
-      <button className={`${primaryButton} mb-6`} type="button" onClick={() => setOpen(true)}>
-        Add module
+      <button className={`${primaryButton} mb-6`} type="button" aria-expanded={false} onClick={() => setOpen(true)}>
+        <Disclosure open={false}>Add module</Disclosure>
       </button>
     );
   }

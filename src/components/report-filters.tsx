@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { Disclosure } from "@/components/disclosure";
 
 type PersonChoice = { id: string; name: string; storeNumber: string };
 type ModuleChoice = { section: string; sectionTitle: string; sortOrder: number; name: string; value?: string };
@@ -440,8 +441,9 @@ function MultiDropdown({ label, summary, children }: { label: string; summary: s
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="truncate">{summary}</span>
-        <span aria-hidden="true">▾</span>
+        <Disclosure open={open} className="min-w-0 flex-1">
+          <span className="truncate">{summary}</span>
+        </Disclosure>
       </button>
       {open ? (
         <div className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-2xl border border-line bg-card p-3 shadow-lg">

@@ -91,7 +91,7 @@ export default async function PathPage({
                   <ModuleLinks link={module.link} empty="No Campus link" />
                   {titles.length > 0 ? (
                     <details>
-                      <summary className="cursor-pointer font-semibold">Video titles</summary>
+                      <summary className="disclosure font-semibold">Video titles</summary>
                       <ul className="mt-1 list-disc pl-5 text-ink/75">
                         {titles.map((title) => (
                           <li key={title}>{title}</li>

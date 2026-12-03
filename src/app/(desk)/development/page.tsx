@@ -145,7 +145,7 @@ export default async function DevelopmentPage({
       />
       {data.canEdit ? (
         <details className="mt-6 rounded-3xl border border-line bg-card p-4 print:hidden">
-          <summary className="cursor-pointer font-semibold">Import a development CSV</summary>
+          <summary className="disclosure font-semibold">Import a development CSV</summary>
           <p className="mt-2 text-sm text-ink/70">
             Columns: Employee, Restaurant, Position, Date, Training Hours Needed, Development Activity, Comments. A blank Date uses the Monday of the week shown above.
             Names must already be on that restaurant’s roster. Use this when promoting a sheet onto the live site later.

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { resetUserPasswordAction } from "@/app/actions";
 import { UserForm } from "@/components/user-form";
+import { Disclosure } from "@/components/disclosure";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { formatDateTimeEt } from "@/lib/format";
 import { offersPasswordReset, type RoleDefaultMap, type UserRole } from "@/lib/permissions";
@@ -22,7 +23,7 @@ export function UserList({
   roles,
   canGrant,
   defaults,
-  editId,
+  editId: _editId,
 }: {
   users: UserRecord[];
   stores: { id: string; number: string }[];
@@ -31,7 +32,7 @@ export function UserList({
   defaults: RoleDefaultMap;
   editId?: string;
 }) {
-  const [open, setOpen] = useState<Record<string, boolean>>(() => (editId ? { [editId]: true } : {}));
+  const [open, setOpen] = useState<Record<string, boolean>>({});
 
   return (
     <div className="mt-4">
@@ -52,23 +53,27 @@ export function UserList({
             <section key={user.id} className="rounded-3xl border border-line bg-card">
               <button
                 type="button"
-                className="w-full px-4 py-3 text-left"
+                className="flex w-full items-start px-4 py-3 text-left"
                 aria-expanded={expanded}
                 onClick={() => setOpen((current) => ({ ...current, [user.id]: !expanded }))}
               >
-                <span className="font-semibold">{user.name}</span>
-                <span className="ml-2 text-sm text-ink/60">
-                  {user.login} · {ROLE_TITLE[user.role]} · {user.storeNumbers.length ? user.storeNumbers.join(", ") : "All restaurants"}
-                </span>
-                <span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-semibold ${user.active ? "bg-moss/15 text-moss" : "bg-sun text-sun-deep"}`}>
-                  {user.active ? "Active" : "Inactive"}
-                </span>
-                {Object.keys(user.overrides).length > 0 ? (
-                  <span className="ml-2 rounded-full bg-sun px-2 py-0.5 text-xs font-bold text-sun-deep">Override</span>
-                ) : null}
-                <span className="mt-1 block text-sm text-ink/60">
-                  Last sign-in: {user.lastSignedInAt ? formatDateTimeEt(user.lastSignedInAt) : "Never"}
-                </span>
+                <Disclosure open={expanded} className="min-w-0 flex-1">
+                  <span>
+                    <span className="font-semibold">{user.name}</span>
+                    <span className="ml-2 text-sm text-ink/60">
+                      {user.login} · {ROLE_TITLE[user.role]} · {user.storeNumbers.length ? user.storeNumbers.join(", ") : "All restaurants"}
+                    </span>
+                    <span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-semibold ${user.active ? "bg-moss/15 text-moss" : "bg-sun text-sun-deep"}`}>
+                      {user.active ? "Active" : "Inactive"}
+                    </span>
+                    {Object.keys(user.overrides).length > 0 ? (
+                      <span className="ml-2 rounded-full bg-sun px-2 py-0.5 text-xs font-bold text-sun-deep">Override</span>
+                    ) : null}
+                    <span className="mt-1 block text-sm text-ink/60">
+                      Last sign-in: {user.lastSignedInAt ? formatDateTimeEt(user.lastSignedInAt) : "Never"}
+                    </span>
+                  </span>
+                </Disclosure>
               </button>
               {expanded ? (
                 <div className="px-4 pb-4">
@@ -99,7 +104,7 @@ function ResetPassword({ userId }: { userId: string }) {
   return (
     <div className="mt-4 border-t border-line pt-4">
       <button className={ghostButton} type="button" onClick={() => setOpen((value) => !value)}>
-        Reset Password
+        <Disclosure open={open}>Reset Password</Disclosure>
       </button>
       {open ? (
         <form
