@@ -370,7 +370,7 @@ function developmentReturn(formData: FormData, extra: Record<string, string>) {
     return text ? `/admin/roster?${text}` : "/admin/roster";
   }
   return developmentPath(
-    String(formData.get("week") || ""),
+    String(formData.get("date") || formData.get("week") || ""),
     String(formData.get("returnStore") || ""),
     String(formData.get("returnPosition") || ""),
     extra,
@@ -378,13 +378,13 @@ function developmentReturn(formData: FormData, extra: Record<string, string>) {
 }
 
 export async function addDevelopmentWorkAction(formData: FormData) {
-  const dueWeek = String(formData.get("dueWeek") || formData.get("week") || "");
+  const dueDate = String(formData.get("date") || formData.get("dueWeek") || formData.get("week") || "");
   const repeat = formData.get("repeat") === "1";
   const weeks = repeat ? Number(formData.get("weeks") || 4) : 1;
   try {
     await addDevelopmentWork({
       staffId: String(formData.get("staffId") || ""),
-      weekStart: dueWeek,
+      date: dueDate,
       hours: String(formData.get("hours") || ""),
       trainingNeeded: String(formData.get("trainingNeeded") || ""),
       comments: String(formData.get("comments") || ""),
@@ -398,7 +398,7 @@ export async function addDevelopmentWorkAction(formData: FormData) {
   if (repeat) extra.count = String(weeks);
   redirect(
     developmentPath(
-      dueWeek,
+      dueDate,
       String(formData.get("returnStore") || ""),
       String(formData.get("returnPosition") || ""),
       extra,
@@ -650,7 +650,7 @@ export async function changePasswordAction(input: { current: string; password: s
 
 function developmentPath(week: string, store: string, position: string, extra?: Record<string, string>) {
   const params = new URLSearchParams();
-  if (week) params.set("week", week);
+  if (week) params.set("date", week);
   if (store) params.set("store", store);
   if (position) params.set("position", position);
   for (const [key, value] of Object.entries(extra ?? {})) {
@@ -661,7 +661,7 @@ function developmentPath(week: string, store: string, position: string, extra?: 
 }
 
 export async function saveDevelopmentAction(formData: FormData) {
-  const week = String(formData.get("week") || "");
+  const week = String(formData.get("date") || formData.get("week") || "");
   const store = String(formData.get("store") || "");
   const position = String(formData.get("position") || "");
   try {
@@ -674,7 +674,7 @@ export async function saveDevelopmentAction(formData: FormData) {
 }
 
 export async function copyDevelopmentAction(formData: FormData) {
-  const week = String(formData.get("week") || "");
+  const week = String(formData.get("date") || formData.get("week") || "");
   const store = String(formData.get("store") || "");
   const position = String(formData.get("position") || "");
   const numbers = String(formData.get("stores") || "").split(",").filter(Boolean);
@@ -688,7 +688,7 @@ export async function copyDevelopmentAction(formData: FormData) {
 }
 
 export async function importDevelopmentAction(formData: FormData) {
-  const week = String(formData.get("week") || "");
+  const week = String(formData.get("date") || formData.get("week") || "");
   const store = String(formData.get("store") || "");
   const position = String(formData.get("position") || "");
   try {

@@ -83,13 +83,14 @@ export function ScheduleGroups({ sessions, empty }: { sessions: ScheduleSession[
 function SessionCard({ session }: { session: ScheduleSession }) {
   return (
     <Link
-      href={`/trainees/${session.traineeId}#module-${session.sortOrder}`}
+      href={session.href || `/trainees/${session.traineeId}#module-${session.sortOrder}`}
       className={`block rounded-3xl border px-4 py-3 shadow-sm ${sessionSurface({ overdue: session.overdue, dueToday: session.dueToday })}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink/45">
-            {formatDate(session.date)} · {session.sectionTitle}
+            {session.itemType || "Crew Training"} · {formatDate(session.date)}
+            {session.kind === "development" ? "" : ` · ${session.sectionTitle}`}
             {session.timeLabel ? ` · ${session.timeLabel}` : ""}
           </p>
           <p className="font-semibold">{session.moduleName}</p>
@@ -98,9 +99,13 @@ function SessionCard({ session }: { session: ScheduleSession }) {
           {session.overdue ? <Flag kind="overdue">Overdue</Flag> : null}
           {session.dueToday ? <Flag kind="today">Due today</Flag> : null}
           {session.traineeStatus === "PAUSED" ? <Flag kind="paused">Paused</Flag> : null}
-          <Flag kind={session.kind === "campus" ? "campus" : session.kind === "app" ? "app" : "floor"}>
-            {session.kind === "campus" ? "Campus" : session.kind === "app" ? "App" : "Floor"}
-          </Flag>
+          {session.kind === "development" ? (
+            <Flag kind="review">Development</Flag>
+          ) : (
+            <Flag kind={session.kind === "campus" ? "campus" : session.kind === "app" ? "app" : "floor"}>
+              {session.kind === "campus" ? "Campus" : session.kind === "app" ? "App" : "Floor"}
+            </Flag>
+          )}
         </div>
       </div>
       <p className="mt-1 text-sm text-ink/70">

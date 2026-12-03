@@ -15,6 +15,7 @@ export type DevelopmentPerson = {
   hours: string;
   trainingNeeded: string;
   comments: string;
+  date: string;
 };
 
 export type DevelopmentStoreWeek = {

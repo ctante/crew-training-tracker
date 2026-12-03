@@ -1132,6 +1132,7 @@ export async function getSchedule(filters: { storeNumber?: string; trainerId?: s
       sectionTitle: sectionTitle(language, section),
       timeLabel: row.module.timeLabel,
       kind: row.module.kind,
+      itemType: "Crew Training",
       trainerName: row.trainerLabel,
       trainerIsGm: Boolean(row.trainer?.isGm),
       overdue: !completed && date < today,
@@ -1139,14 +1140,57 @@ export async function getSchedule(filters: { storeNumber?: string; trainerId?: s
       traineeStatus: row.trainee.status,
     };
   };
+  const developmentRows = filters.trainerId
+    ? []
+    : await prisma.developmentEntry.findMany({
+        where: {
+          OR: [{ hours: { not: "" } }, { trainingNeeded: { not: "" } }, { comments: { not: "" } }],
+          staff: {
+            active: true,
+            ...visibleLinkedWhere(Boolean(filters.showInactive)),
+            ...(storeWhere ? { store: storeWhere } : {}),
+          },
+        },
+        include: { staff: { include: { store: true } } },
+      });
+  const developmentSessions: ScheduleSession[] = developmentRows.flatMap((row) => {
+    if (!matchesTraineeName(row.staff.name, filters.query)) return [];
+    const activity = row.trainingNeeded || row.comments || "Development";
+    return [
+      {
+        id: row.id,
+        date: row.date,
+        traineeId: row.staffId,
+        traineeName: row.staff.name,
+        storeNumber: row.staff.store.number,
+        storeName: row.staff.store.name,
+        moduleName: activity,
+        sortOrder: 0,
+        section: "FOUNDATION" as const,
+        sectionTitle: "Development",
+        timeLabel: row.hours,
+        kind: "development",
+        itemType: "Development",
+        href: `/development?date=${row.date}&store=${row.staff.store.number}&q=${encodeURIComponent(row.staff.name)}`,
+        trainerName: "",
+        trainerIsGm: false,
+        overdue: false,
+        dueToday: row.date === today,
+        traineeStatus: "ACTIVE",
+      },
+    ];
+  });
   const byDate = (left: ScheduleSession, right: ScheduleSession) =>
     left.date.localeCompare(right.date) ||
     left.storeNumber.localeCompare(right.storeNumber) ||
     left.traineeName.localeCompare(right.traineeName);
-  const sessions = rows.flatMap((row) => {
-    const session = toSession(row, false);
-    return session && matchesTraineeName(session.traineeName, filters.query) ? [session] : [];
-  }).sort(byDate);
+  const sessions = [
+    ...rows.flatMap((row) => {
+      const session = toSession(row, false);
+      return session && matchesTraineeName(session.traineeName, filters.query) ? [session] : [];
+    }),
+    ...developmentSessions,
+  ].sort(byDate);
   const done = doneRows.flatMap((row) => {
     const session = toSession(row, true);
     return session && matchesTraineeName(session.traineeName, filters.query) ? [session] : [];

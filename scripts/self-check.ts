@@ -6,7 +6,9 @@ import { spanishTextUpdate } from "../src/lib/translate";
 import { getReports, reportCsv, reportPdf } from "../src/lib/reports";
 import { chooseDisplayName, employeeOnRosterList, isPlaceholderName, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, rosterNamesLikelySame, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
-import { daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
+import { addDays, daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
+import { navigationLabels } from "../src/lib/navigation";
+import { COMING_SOON_TITLE } from "../src/components/coming-soon";
 import { addDevelopmentPerson, addDevelopmentWork, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
 import { adminSections } from "../src/lib/access";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, overridesFor, roleDefaults } from "../src/lib/permissions";
@@ -19,6 +21,14 @@ import { parseDevelopmentReport } from "../src/lib/roster/parse";
 import { csvDevelopmentReportSource } from "../src/lib/roster/source";
 
 async function main() {
+  assert.deepEqual(
+    navigationLabels().map((item) => item.label),
+    ["Schedule", "Crew Training", "Crew Trainer Training", "Manager Training", "Manager Development", "Reports", "Help", "Admin"],
+  );
+  assert.deepEqual(navigationLabels().find((item) => item.label === "Crew Training")?.items, ["Board", "Schedule", "Trainees", "Path"]);
+  assert.deepEqual(navigationLabels().find((item) => item.label === "Manager Development")?.items, ["Schedule", "Development"]);
+  assert.deepEqual(navigationLabels({ development: false }).map((item) => item.label).includes("Manager Development"), false);
+  assert.equal(COMING_SOON_TITLE, "Coming Soon");
   assert.equal(mapJobTitle("PRIMARY MAIN. PERSON"), "Crew Person");
   const samplePdf = Buffer.from(
     renderReportPdf({
@@ -1136,6 +1146,40 @@ Zed Unqualified,05207,Shift Manager,No
       await prisma.developmentEntry.count({ where: { staffId: developmentPerson.id, week: { weekStart: nextWeek(due) } } }),
       1,
     );
+    const firstActivity = await prisma.developmentEntry.findFirstOrThrow({
+      where: { staffId: developmentPerson.id, comments: "First Activity" },
+      include: { week: true },
+    });
+    assert.equal(firstActivity.date, due);
+    assert.equal(firstActivity.week.date, due);
+    const wednesday = addDays(due, 2);
+    await addDevelopmentWork({
+      staffId: developmentPerson.id,
+      date: wednesday,
+      hours: "1",
+      trainingNeeded: "",
+      comments: "Wednesday Activity",
+      weeks: 1,
+    });
+    const wednesdayActivity = await prisma.developmentEntry.findFirstOrThrow({
+      where: { staffId: developmentPerson.id, comments: "Wednesday Activity" },
+      include: { week: true },
+    });
+    assert.equal(wednesdayActivity.date, wednesday);
+    assert.equal(wednesdayActivity.week.weekStart, due);
+    assert.equal(wednesdayActivity.week.date, due);
+    const onWednesday = await getDevelopment({ date: wednesday, store: "05207" });
+    assert.equal(
+      onWednesday.sections.some((section) => section.people.some((person) => person.comments === "Wednesday Activity")),
+      true,
+    );
+    const onMonday = await getDevelopment({ date: due, store: "05207" });
+    assert.equal(
+      onMonday.sections.some((section) => section.people.some((person) => person.comments === "Wednesday Activity")),
+      false,
+    );
+    const schedule = await getSchedule({ storeNumber: "05207", query: "Development Check" });
+    assert.ok(schedule.sessions.some((session) => session.kind === "development" && session.date === wednesday && session.moduleName === "Wednesday Activity"));
     const missed = await importDevelopmentRows([
       { storeNumber: "05207", name: "Nobody Development", hours: "1", comments: "Nope", weekStart: "2026-11-23" },
     ]);

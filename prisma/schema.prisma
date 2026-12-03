@@ -138,12 +138,14 @@ model DevelopmentWeek {
   storeId   String
   store     Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
   weekStart String
+  date      String
   notes     String              @default("")
   updatedAt DateTime            @updatedAt
   entries   DevelopmentEntry[]
 
   @@unique([storeId, weekStart])
   @@index([weekStart])
+  @@index([date])
 }
 
 model DevelopmentEntry {
@@ -155,9 +157,11 @@ model DevelopmentEntry {
   hours           String          @default("")
   trainingNeeded  String          @default("")
   comments        String          @default("")
+  date            String
 
   @@index([weekId, staffId])
   @@index([staffId])
+  @@index([date])
 }
 
 model DevelopmentTask {

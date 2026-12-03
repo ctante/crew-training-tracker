@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const file = await developmentCsv({
-    week: url.searchParams.get("week") ?? undefined,
+    date: url.searchParams.get("date") ?? url.searchParams.get("week") ?? undefined,
     store: url.searchParams.get("store") ?? undefined,
     position: url.searchParams.get("position") ?? undefined,
     query: url.searchParams.get("q") ?? undefined,

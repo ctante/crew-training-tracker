@@ -20,7 +20,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     poster: "/help/user.jpg",
     steps: [
       "Sign in with your username and password.",
-      "Open the Board. It lists the trainees at your restaurant.",
+      "Open Crew Training, then Board. It lists the trainees at your restaurant.",
       "Open a trainee to see the Individual Training Schedule.",
       "Check Completed on a module that is finished. The date fills in.",
       "Sign out when you leave the shared desk.",
@@ -35,11 +35,11 @@ export const HELP_GUIDES: HelpGuide[] = [
     poster: "/help/manager.jpg",
     steps: [
       "Sign in as a Manager for your restaurant.",
-      "Open Trainees to see that restaurant's crew.",
+      "Open Crew Training, then Trainees, to see that restaurant's crew.",
       "Add a trainee and choose Service or Production. Foundation is included for everyone.",
       "Open the trainee and check Completed on a finished module.",
-      "Open Schedule and pick a day. The number on the calendar is how many people train that day.",
-      "The full Employee Roster is an Admin page. A Manager works from Trainees and Schedule.",
+      "Open Schedule for every activity, or open Crew Training, then Schedule, for crew training only. Pick a day. The number on the calendar is how many people are listed that day.",
+      "The full Employee Roster is an Admin page. A Manager works from Crew Training and Schedule.",
     ],
   },
   {
@@ -53,8 +53,8 @@ export const HELP_GUIDES: HelpGuide[] = [
       "Sign in as a Supervisor. The header lists every restaurant assigned to you.",
       "Open Reports. Use Select All or Clear All, then Apply Stores.",
       "Read completion by restaurant to compare progress.",
-      "Open Schedule and switch the restaurant filter to see one store or all of yours.",
-      "Open a trainee when you need to sign off or check a date.",
+      "Open Schedule and switch the restaurant filter to see one store or all of yours. Use Type to show Crew Training, Development, or everything.",
+      "Open Crew Training, then Trainees, when you need to sign off or check a date.",
     ],
   },
   {
@@ -70,7 +70,7 @@ export const HELP_GUIDES: HelpGuide[] = [
       "Use Import CSV when a new MyQSRSoft file arrives. The file needs a position column.",
       "Open Users to add an account and choose User, Manager, Supervisor, or Admin.",
       "A restaurant's shared password is the User whose username is the restaurant number.",
-      "Open Modules to review the Crew Training Path materials.",
+      "Open Crew Training, then Path, to review the Crew Training Path materials. Admin, then Modules, edits those materials.",
     ],
   },
 ];
