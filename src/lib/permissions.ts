@@ -72,7 +72,7 @@ export const PERMISSIONS = [
   {
     key: "edit_development",
     label: "Edit development",
-    detail: "Change weekly hours, comments, and store notes, copy last week, and import a development sheet. With Manage roster, add and edit people on that page.",
+    detail: "Change weekly hours, comments, and store notes, edit or delete an activity, copy last week, and import a development sheet. With Manage roster, add and edit people on that page.",
     group: "Development",
     adminGrant: true,
   },

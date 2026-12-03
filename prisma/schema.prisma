@@ -152,8 +152,8 @@ model DevelopmentEntry {
   id              String          @id @default(cuid())
   weekId          String
   week            DevelopmentWeek @relation(fields: [weekId], references: [id], onDelete: Cascade)
-  staffId         String
-  staff           Staff           @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  staffId         String?
+  staff           Staff?          @relation(fields: [staffId], references: [id], onDelete: Cascade)
   hours           String          @default("")
   trainingNeeded  String          @default("")
   comments        String          @default("")

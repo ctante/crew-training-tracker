@@ -143,7 +143,7 @@ export type DetailLine = {
   sortOrder: number;
 };
 
-function listDate(iso: string) {
+export function listDate(iso: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
   const [year, month, day] = iso.split("-");
   return `${LIST_MONTHS[Number(month) - 1]} ${Number(day)}, ${year}`;
@@ -576,7 +576,7 @@ export async function getReports(filters: {
       daysToPath: row.pathDone ? daysBetween(row.startDate, row.pathDone) : null,
       foundationPercent: row.foundationPercent,
       inTimeWindow: rangeIsAll || foundationIn || pathIn,
-      overdue: row.overdue,
+      overdue: row.overdue.filter((session) => rangeIsAll || (session.date >= window.start && session.date <= window.end)),
       completed: row.completedInRange,
     };
   });

@@ -56,6 +56,10 @@ export default async function DevelopmentPage({
                 ? `Work saved for ${one(params.count) || "several"} dates.`
               : one(params.saved) === "work"
               ? "Work saved for this date."
+              : one(params.saved) === "updated"
+                ? "Activity updated."
+                : one(params.saved) === "deleted"
+                  ? "Activity deleted."
               : one(params.saved) === "removed"
               ? "Person removed from the roster. Past dates stay."
               : one(params.saved)

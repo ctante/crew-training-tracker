@@ -111,7 +111,11 @@ function SessionCard({ session }: { session: ScheduleSession }) {
         </div>
       </div>
       <p className="mt-1 text-sm text-ink/70">
-        {session.trainerName ? session.trainerName : "Trainer not assigned"}
+        {session.kind === "development"
+          ? session.trainerName || "—"
+          : session.trainerName
+            ? session.trainerName
+            : "Trainer not assigned"}
         {session.trainerIsGm ? " · GM" : ""}
       </p>
     </Link>

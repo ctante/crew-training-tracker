@@ -170,7 +170,15 @@ export function BulkSignOff({
             </label>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button className={ghostButton} type="button" onClick={() => setSelected(visiblePeople.map((person) => person.key))}>
+            <button
+              className={ghostButton}
+              type="button"
+              onClick={() => {
+                const keys = visiblePeople.map((person) => person.key);
+                const allOn = keys.length > 0 && keys.every((key) => selected.includes(key));
+                setSelected(allOn ? [] : keys);
+              }}
+            >
               Select All
             </button>
             <button className={ghostButton} type="button" onClick={() => setSelected([])}>

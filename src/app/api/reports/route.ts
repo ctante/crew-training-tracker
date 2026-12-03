@@ -1,7 +1,7 @@
 import { access, allows } from "@/lib/access";
 import { downloadFormat, fileResponse } from "@/lib/download-response";
 import { developmentCsv, developmentPdf } from "@/lib/development";
-import { many } from "@/lib/format";
+import { many, sessionWindow, todayIso } from "@/lib/format";
 import { REPORTS, emptyTrainingExport, getReports, reportCsv, reportPdf, type ReportKind } from "@/lib/reports";
 import { trainingAreaAllowed, trainingAreaLabel } from "@/lib/schedule";
 
@@ -41,8 +41,12 @@ export async function GET(request: Request) {
       return Response.json({ error: "Not allowed." }, { status: 403 });
     }
     const activityFilter = url.searchParams.get("activityFilter") === "1";
+    const requestedRange = url.searchParams.get("range");
+    const legacyDate = !requestedRange ? url.searchParams.get("date") ?? url.searchParams.get("week") ?? "" : "";
+    const developmentRange = requestedRange || (legacyDate ? "custom" : "all");
+    const developmentWindow =
+      developmentRange === "all" ? null : sessionWindow(todayIso(), developmentRange, legacyDate || url.searchParams.get("from") || undefined, legacyDate || url.searchParams.get("to") || undefined);
     const file = await developmentCsv({
-      date: url.searchParams.get("date") ?? url.searchParams.get("week") ?? undefined,
       storeNumbers: entireOrg ? undefined : many(stores),
       none,
       position: url.searchParams.get("position") ?? undefined,
@@ -51,7 +55,9 @@ export async function GET(request: Request) {
       statuses,
       activities: activityFilter ? many(url.searchParams.getAll("activity")) : null,
       typeLabel: "Manager Development",
-      span: "day",
+      allDates: !developmentWindow,
+      from: developmentWindow?.start,
+      to: developmentWindow?.end,
     });
     const format = downloadFormat(url.searchParams.get("format"));
     if (format === "pdf") {
