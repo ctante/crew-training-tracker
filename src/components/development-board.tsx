@@ -10,11 +10,10 @@ import {
 } from "@/app/actions";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { MAPPED_POSITIONS } from "@/lib/constants";
-import { DEVELOPMENT_ACTIVITY, HOUR_CHOICES, developmentHours, dueWeekLabel, formatHourTotal, nextWeek, type DevelopmentStoreWeek } from "@/lib/development-hours";
+import { DEVELOPMENT_ACTIVITY, HOUR_CHOICES, developmentHours, formatHourTotal, type DevelopmentStoreWeek } from "@/lib/development-hours";
 
 type StoreChoice = { id: string; number: string };
 type RosterPerson = { id: string; name: string; storeId: string; storeNumber: string; position: string };
-type WeekChoice = { value: string; label: string };
 
 export function DevelopmentBoard({
   sections,
@@ -26,8 +25,6 @@ export function DevelopmentBoard({
   position,
   storeChoices,
   roster,
-  weekChoices,
-  currentWeek,
   positions = [...MAPPED_POSITIONS],
   showEveryone,
   everyoneHref,
@@ -42,8 +39,6 @@ export function DevelopmentBoard({
   position: string;
   storeChoices: StoreChoice[];
   roster: RosterPerson[];
-  weekChoices: WeekChoice[];
-  currentWeek: string;
   positions?: string[];
   showEveryone: boolean;
   everyoneHref: string;

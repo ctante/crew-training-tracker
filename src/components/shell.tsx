@@ -22,7 +22,7 @@ export function Shell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
+    <div className="min-h-screen lg:grid lg:grid-cols-[280px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-screen flex-col bg-bark text-white print:hidden lg:flex">
         <Link href="/" className="block px-5 pb-2 pt-6">
           <p className="font-display text-xl leading-tight text-sun">Individual Training System (ITS)</p>

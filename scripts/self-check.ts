@@ -7,6 +7,8 @@ import { getReports, reportCsv, reportPdf } from "../src/lib/reports";
 import { chooseDisplayName, employeeOnRosterList, isPlaceholderName, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, rosterNamesLikelySame, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { addDays, daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
+import { navigationLabels } from "../src/lib/navigation";
+import { COMING_SOON_TITLE } from "../src/components/coming-soon";
 import { addDevelopmentPerson, addDevelopmentWork, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
 import { adminSections } from "../src/lib/access";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, overridesFor, roleDefaults } from "../src/lib/permissions";
@@ -19,6 +21,14 @@ import { parseDevelopmentReport } from "../src/lib/roster/parse";
 import { csvDevelopmentReportSource } from "../src/lib/roster/source";
 
 async function main() {
+  assert.deepEqual(
+    navigationLabels().map((item) => item.label),
+    ["Schedule", "Crew Training", "Crew Trainer Training", "Manager Training", "Manager Development", "Reports", "Help", "Admin"],
+  );
+  assert.deepEqual(navigationLabels().find((item) => item.label === "Crew Training")?.items, ["Board", "Schedule", "Trainees", "Path"]);
+  assert.deepEqual(navigationLabels().find((item) => item.label === "Manager Development")?.items, ["Schedule", "Development"]);
+  assert.deepEqual(navigationLabels({ development: false }).map((item) => item.label).includes("Manager Development"), false);
+  assert.equal(COMING_SOON_TITLE, "Coming Soon");
   assert.equal(mapJobTitle("PRIMARY MAIN. PERSON"), "Crew Person");
   const samplePdf = Buffer.from(
     renderReportPdf({

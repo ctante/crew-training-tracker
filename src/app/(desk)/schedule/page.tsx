@@ -14,10 +14,20 @@ export const metadata = { title: "Schedule" };
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-export default async function SchedulePage({
+export default function SchedulePage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return <ScheduleScreen searchParams={searchParams} />;
+}
+
+export async function ScheduleScreen({
+  searchParams,
+  lockedType,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  lockedType?: "crew" | "development";
 }) {
   const params = await searchParams;
   const storeNumber = one(params.store);
@@ -26,7 +36,8 @@ export default async function SchedulePage({
   const tab = one(params.tab) || "scheduled";
   const query = one(params.q);
   const range = one(params.range) || "today";
-  const type = one(params.type) || "all";
+  const type = lockedType ?? (one(params.type) || "all");
+  const path = lockedType === "crew" ? "/crew-training/schedule" : lockedType === "development" ? "/manager-development/schedule" : "/schedule";
   const data = await getSchedule({
     storeNumber,
     trainerId,
@@ -43,7 +54,7 @@ export default async function SchedulePage({
     tab,
     q: query,
     range: window.range,
-    type,
+    type: lockedType ? "" : type,
     from: window.range === "custom" ? window.start : "",
     to: window.range === "custom" ? window.end : "",
   };
@@ -75,9 +86,13 @@ export default async function SchedulePage({
         kicker="Agenda"
         title={store ? storeLabel(store.number) : "All Restaurants"}
         description={
-          store
-            ? `GM ${store.gmNames.join(", ") || "not listed"}. Sessions are a date and a trainer, the same way the ITS sheet records them.`
-            : "Upcoming training dates that are scheduled and still open."
+          lockedType === "crew"
+            ? "Crew Training only. The master Schedule lists every activity type."
+            : lockedType === "development"
+              ? "Development activities for the selected date."
+              : store
+                ? `GM ${store.gmNames.join(", ") || "not listed"}. This schedule lists every activity type.`
+                : "Every scheduled activity: crew training, development, and later types."
         }
       />
       <div className="mb-4 max-w-xs">
@@ -91,7 +106,7 @@ export default async function SchedulePage({
           label="Dates"
           name="range"
           value={window.range}
-          basePath="/schedule"
+          basePath={path}
           query={current}
           clear={["date"]}
           options={[
@@ -110,7 +125,7 @@ export default async function SchedulePage({
             label="Restaurant"
             name="store"
             value={storeNumber}
-            basePath="/schedule"
+            basePath={path}
             query={current}
             clear={["trainer"]}
             options={[{ value: "", label: "All restaurants" }, ...data.stores.map((item) => ({ value: item.number, label: storeLabel(item.number) }))]}
@@ -120,7 +135,7 @@ export default async function SchedulePage({
           label="Trainer"
           name="trainer"
           value={trainerId}
-          basePath="/schedule"
+          basePath={path}
           query={current}
           options={[
             { value: "", label: "All qualified trainers" },
@@ -132,26 +147,28 @@ export default async function SchedulePage({
             ),
           ]}
         />
-        <FilterSelect
-          label="Type"
-          name="type"
-          value={type}
-          basePath="/schedule"
-          query={current}
-          options={[
-            { value: "all", label: "All" },
-            { value: "crew", label: "Crew Training" },
-            { value: "development", label: "Development" },
-            { value: "campus", label: "Campus" },
-            { value: "floor", label: "Floor" },
-            { value: "app", label: "App" },
-          ]}
-        />
+        {lockedType ? null : (
+          <FilterSelect
+            label="Type"
+            name="type"
+            value={type}
+            basePath={path}
+            query={current}
+            options={[
+              { value: "all", label: "All" },
+              { value: "crew", label: "Crew Training" },
+              { value: "development", label: "Development" },
+              { value: "campus", label: "Campus" },
+              { value: "floor", label: "Floor" },
+              { value: "app", label: "App" },
+            ]}
+          />
+        )}
         <FilterSelect
           label="List"
           name="tab"
           value={tab === "overdue" || tab === "done" ? tab : "scheduled"}
-          basePath="/schedule"
+          basePath={path}
           query={current}
           options={[
             { value: "scheduled", label: `Scheduled ${upcoming.length}` },
@@ -161,7 +178,7 @@ export default async function SchedulePage({
         />
       </div>
       {window.range === "custom" ? (
-        <form action="/schedule" className="mt-3 flex flex-wrap items-end gap-2">
+        <form action={path} className="mt-3 flex flex-wrap items-end gap-2">
           {storeNumber ? <input type="hidden" name="store" value={storeNumber} /> : null}
           {trainerId ? <input type="hidden" name="trainer" value={trainerId} /> : null}
           {query ? <input type="hidden" name="q" value={query} /> : null}
@@ -185,10 +202,10 @@ export default async function SchedulePage({
       <div className="mt-5 flex items-center justify-between">
         <h2 className="font-display text-3xl">{formatMonth(data.month)}</h2>
         <div className="flex gap-2">
-          <Link className="rounded-full border border-line bg-card px-3 py-2 text-sm font-semibold" href={withParams("/schedule", current, { month: shiftMonth(data.month, -1), date: null })}>
+          <Link className="rounded-full border border-line bg-card px-3 py-2 text-sm font-semibold" href={withParams(path, current, { month: shiftMonth(data.month, -1), date: null })}>
             Previous
           </Link>
-          <Link className="rounded-full border border-line bg-card px-3 py-2 text-sm font-semibold" href={withParams("/schedule", current, { month: shiftMonth(data.month, 1), date: null })}>
+          <Link className="rounded-full border border-line bg-card px-3 py-2 text-sm font-semibold" href={withParams(path, current, { month: shiftMonth(data.month, 1), date: null })}>
             Next
           </Link>
         </div>
@@ -209,7 +226,7 @@ export default async function SchedulePage({
           return (
             <Link
               key={iso}
-              href={withParams("/schedule", current, { date: iso, range: "custom", from: iso, to: iso })}
+              href={withParams(path, current, { date: iso, range: "custom", from: iso, to: iso })}
               className={`flex min-h-14 flex-col items-center justify-center rounded-2xl border text-sm ${
                 isSelected ? "border-bark bg-bark text-white" : isToday ? "border-green-300 bg-green-100" : dayOverdue ? "border-red-300 bg-red-100" : "border-line bg-card"
               }`}

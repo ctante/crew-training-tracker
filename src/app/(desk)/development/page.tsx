@@ -136,8 +136,6 @@ export default async function DevelopmentPage({
         position={data.position}
         storeChoices={data.storeChoices}
         roster={data.roster}
-        weekChoices={data.weekChoices}
-        currentWeek={data.current}
         positions={positions}
         showEveryone={showEveryone}
         everyoneHref={withParams("/development", query, { people: "all" })}
