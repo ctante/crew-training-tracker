@@ -1151,25 +1151,39 @@ export async function getSchedule(
       : await prisma.developmentEntry.findMany({
           where: {
             OR: [{ hours: { not: "" } }, { trainingNeeded: { not: "" } }, { comments: { not: "" } }],
-            staff: {
-              active: true,
-              ...visibleLinkedWhere(Boolean(filters.showInactive)),
-              ...(storeWhere ? { store: storeWhere } : {}),
-            },
+            AND: [
+              {
+                OR: [
+                  {
+                    staff: {
+                      active: true,
+                      ...visibleLinkedWhere(Boolean(filters.showInactive)),
+                      ...(storeWhere ? { store: storeWhere } : {}),
+                    },
+                  },
+                  {
+                    staffId: null,
+                    ...(storeWhere ? { week: { store: storeWhere } } : {}),
+                  },
+                ],
+              },
+            ],
           },
-          include: { staff: { include: { store: true } } },
+          include: { staff: { include: { store: true } }, week: { include: { store: true } } },
         });
   const developmentSessions: ScheduleSession[] = developmentRows.flatMap((row) => {
-    if (!matchesTraineeName(row.staff.name, filters.query)) return [];
+    const personName = row.staff?.name ?? "";
+    if (!matchesTraineeName(personName, filters.query)) return [];
+    const store = row.staff?.store ?? row.week.store;
     const activity = row.trainingNeeded || row.comments || "Development";
     return [
       {
         id: row.id,
         date: row.date,
-        traineeId: row.staffId,
-        traineeName: row.staff.name,
-        storeNumber: row.staff.store.number,
-        storeName: row.staff.store.name,
+        traineeId: row.staffId ?? `open:${row.id}`,
+        traineeName: personName || "—",
+        storeNumber: store.number,
+        storeName: store.name,
         moduleName: activity,
         sortOrder: 0,
         section: "FOUNDATION" as const,
@@ -1178,10 +1192,10 @@ export async function getSchedule(
         kind: "development",
         itemType: "Development",
         href: developmentScheduleHref(
-          { date: row.date, storeNumber: row.staff.store.number, name: row.staff.name },
+          { date: row.date, storeNumber: store.number, name: personName },
           includeDevelopment,
         ),
-        trainerName: "",
+        trainerName: personName,
         trainerIsGm: false,
         overdue: false,
         dueToday: row.date === today,

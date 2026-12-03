@@ -22,6 +22,7 @@ export type DevelopmentStoreWeek = {
   id: string;
   number: string;
   notes: string;
+  noteEntries: { date: string; notes: string }[];
   hoursTotal: number;
   people: DevelopmentPerson[];
 };

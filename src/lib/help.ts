@@ -53,7 +53,7 @@ export const HELP_GUIDES: HelpGuide[] = [
     poster: "/help/supervisor.jpg",
     steps: [
       "Sign in as a Supervisor. The header lists every restaurant assigned to you.",
-      "Open Reports. Use Select All or Clear All, then Apply Stores.",
+      "Open Reports. Select All chooses every restaurant, and Select All again clears them. Clear All also clears them. Dates include presets and a custom range.",
       "Read completion by restaurant to compare progress.",
       "Open Schedule and switch the restaurant filter to see one store or all of yours. Use Type for All, Crew Training, Crew Trainer Training, Manager Training, or Manager Development. A type is listed only when your account can open it.",
       "Open Crew Training, then Trainees, when you need to sign off or check a date.",

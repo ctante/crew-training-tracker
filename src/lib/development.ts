@@ -4,6 +4,7 @@ import { access, allows, assertPermission, isFullAdmin, seesStoreId, visibleStor
 import { canonicalTrainerPosition, compareTrainers, developmentPosition } from "./constants";
 import { parseCsv, toCsv } from "./csv";
 import { renderReportPdf } from "./pdf-report";
+import { listDate } from "./reports";
 import { prisma } from "./db";
 import {
   convertHours,
@@ -162,7 +163,7 @@ export async function normalizeDevelopmentEntries() {
     const hours = convertHours(entry.hours);
     const comment = entry.comments.trim();
     const trainingNeeded = entry.trainingNeeded || (tasks.has(comment) ? comment : "");
-    if (!hours.converted) unconverted.push(`${entry.week.store.number} ${entry.staff.name}: ${entry.hours}`);
+    if (!hours.converted) unconverted.push(`${entry.week.store.number} ${entry.staff?.name || "—"}: ${entry.hours}`);
     const nextHours = hours.converted ? hours.hours : entry.hours;
     if (nextHours !== entry.hours || trainingNeeded !== entry.trainingNeeded) {
       await prisma.developmentEntry.update({
@@ -247,6 +248,9 @@ export async function getDevelopment(filters: {
   query?: string;
   staffIds?: string[] | null;
   span?: "day" | "week";
+  allDates?: boolean;
+  from?: string;
+  to?: string;
 }) {
   const who = await access();
   if (!allows(who, "view_development")) redirect("/");
@@ -268,8 +272,10 @@ export async function getDevelopment(filters: {
   }
   const weekStart = mondayOf(anchor);
   const weekEnd = addDays(weekStart, 6);
-  const rangeStart = viewingWeek ? weekStart : anchor;
-  const rangeEnd = viewingWeek ? weekEnd : anchor;
+  const bounded = Boolean(filters.from && filters.to);
+  const allDates = Boolean(filters.allDates);
+  const rangeStart = bounded ? filters.from! : viewingWeek ? weekStart : anchor;
+  const rangeEnd = bounded ? filters.to! : viewingWeek ? weekEnd : anchor;
   const date = rangeStart;
   const requestedNumbers = filters.storeNumbers?.filter(Boolean) ?? [];
   const stores = filters.none
@@ -289,12 +295,29 @@ export async function getDevelopment(filters: {
     include: { employee: { select: { position: true } } },
   });
   const weeks = await prisma.developmentWeek.findMany({
-    where: { weekStart: mondayOf(date), storeId: { in: stores.map((store) => store.id) } },
-    include: { entries: { where: { date: { gte: rangeStart, lte: rangeEnd } } } },
+    where: {
+      storeId: { in: stores.map((store) => store.id) },
+      ...(allDates
+        ? {}
+        : bounded
+          ? { weekStart: { gte: mondayOf(rangeStart), lte: mondayOf(rangeEnd) } }
+          : { weekStart: mondayOf(date) }),
+    },
+    include: { entries: { where: allDates ? {} : { date: { gte: rangeStart, lte: rangeEnd } } } },
   });
-  const weekByStore = new Map(weeks.map((week) => [week.storeId, week]));
+  const weeksByStore = new Map<string, typeof weeks>();
+  for (const week of weeks) {
+    const list = weeksByStore.get(week.storeId) ?? [];
+    list.push(week);
+    weeksByStore.set(week.storeId, list);
+  }
   const sections: DevelopmentStoreWeek[] = stores.map((store) => {
-    const week = weekByStore.get(store.id);
+    const storeWeeks = weeksByStore.get(store.id) ?? [];
+    const entries = storeWeeks.flatMap((week) => week.entries);
+    const noteEntries = storeWeeks
+      .map((week) => ({ date: week.date || week.weekStart, notes: week.notes.trim() }))
+      .filter((note) => note.notes);
+    const notes = noteEntries.map((note) => note.notes).join("\n");
     const atStore = staff
       .filter((person) => person.storeId === store.id)
       .filter((person) => {
@@ -307,7 +330,24 @@ export async function getDevelopment(filters: {
     const known = new Set(atStore.map((person) => person.id));
     const withWork = new Set<string>();
     const people = [
-      ...(week?.entries ?? []).flatMap((entry) => {
+      ...entries.flatMap((entry) => {
+        if (!entry.staffId) {
+          if (position || needle || staffIds) return [];
+          return [
+            {
+              id: "",
+              entryId: entry.id,
+              rowKey: entry.id,
+              name: "",
+              position: "",
+              active: true,
+              hours: entry.hours,
+              trainingNeeded: entry.trainingNeeded,
+              comments: entry.comments,
+              date: entry.date,
+            },
+          ];
+        }
         if (!known.has(entry.staffId)) return [];
         const person = atStore.find((item) => item.id === entry.staffId);
         if (!person) return [];
@@ -352,7 +392,8 @@ export async function getDevelopment(filters: {
     return {
       id: store.id,
       number: store.number,
-      notes: week?.notes ?? "",
+      notes,
+      noteEntries,
       hoursTotal: people.reduce((sum, person) => sum + developmentHours(person.hours), 0),
       people,
     };
@@ -517,7 +558,10 @@ export async function copyDevelopmentWeek(date: string, storeNumbers: string[]) 
   for (const store of stores) {
     if (!seesStoreId(who, store.id)) continue;
     const source = await prisma.developmentEntry.findMany({
-      where: { date: { gte: sourceMonday, lte: sourceEnd }, staff: { storeId: store.id } },
+      where: {
+        date: { gte: sourceMonday, lte: sourceEnd },
+        OR: [{ staff: { storeId: store.id } }, { staffId: null, week: { storeId: store.id } }],
+      },
     });
     const week = await prisma.developmentWeek.upsert({
       where: { storeId_weekStart: { storeId: store.id, weekStart: targetMonday } },
@@ -525,7 +569,10 @@ export async function copyDevelopmentWeek(date: string, storeNumbers: string[]) 
       update: { date: targetMonday },
     });
     await prisma.developmentEntry.deleteMany({
-      where: { date: { gte: targetMonday, lte: targetEnd }, staff: { storeId: store.id } },
+      where: {
+        date: { gte: targetMonday, lte: targetEnd },
+        OR: [{ staff: { storeId: store.id } }, { staffId: null, week: { storeId: store.id } }],
+      },
     });
     if (source.length) {
       await prisma.developmentEntry.createMany({
@@ -590,6 +637,9 @@ export async function developmentCsv(filters: {
   activities?: string[] | null;
   typeLabel?: string;
   span?: "day" | "week";
+  allDates?: boolean;
+  from?: string;
+  to?: string;
 }) {
   const data = await getDevelopment(filters);
   const singlePerson = filters.staffIds?.length === 1;
@@ -610,11 +660,15 @@ export async function developmentCsv(filters: {
       }
       rows.push(
         singlePerson
-          ? [person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", data.label, status]
-          : [store.number, person.name, person.position, person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", data.label, status],
+          ? [person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", listDate(person.date), status]
+          : [store.number, person.name || "—", person.position, person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", listDate(person.date), status],
       );
     }
-    if (store.notes && !singlePerson && !filters.activities) rows.push(["Store note", store.number, "", store.notes, "", "", data.label, ""]);
+    if (!singlePerson && !filters.activities) {
+      for (const note of store.noteEntries) {
+        rows.push(["Store note", store.number, "", note.notes, "", "", listDate(note.date), ""]);
+      }
+    }
   }
   const span = data.selectedStores.length === 1 ? data.selectedStores[0] : data.selectedStores.length ? "selected-stores" : "no-stores";
   const restaurants = filters.none
@@ -630,7 +684,7 @@ export async function developmentCsv(filters: {
     restaurants,
     filters: [
       ...(filters.typeLabel ? [`Type: ${filters.typeLabel}`] : []),
-      `Date: ${data.label}`,
+      `Date: ${filters.allDates ? "All Dates" : filters.from && filters.to ? `${filters.from} to ${filters.to}` : data.label}`,
       filters.activities
         ? `Activity: ${filters.activities.length === 0 ? "No Activities" : filters.activities.join(", ")}`
         : "Activity: All Activities",
@@ -658,8 +712,30 @@ export function developmentPdf(file: { csv: string; filename: string; restaurant
   return { filename: file.filename.replace(/\.csv$/, ".pdf"), bytes };
 }
 
+function developmentEntryFields(hoursText: string, trainingNeeded: string, commentsText: string, tasks: Set<string>) {
+  const converted = convertHours(hoursText);
+  if (hoursText.trim() && !converted.converted) throw new Error("Choose hours from the list.");
+  const hours = converted.hours;
+  const activity = tasks.has(trainingNeeded) ? trainingNeeded : "";
+  const comments = commentsText.trim().slice(0, 2000);
+  if (!hours && !activity && !comments) throw new Error("Enter hours, a development activity, or a comment.");
+  return { hours, trainingNeeded: activity, comments };
+}
+
+async function developmentStoreAndTrainer(who: Access, storeId: string, staffId: string) {
+  const store = await prisma.store.findUnique({ where: { id: storeId } });
+  if (!store || !seesStoreId(who, store.id)) throw new Error("Choose a restaurant.");
+  if (!staffId) return { store, staff: null };
+  const staff = await prisma.staff.findUnique({ where: { id: staffId } });
+  if (!staff || !staff.active || staff.storeId !== store.id || !seesStoreId(who, staff.storeId)) {
+    throw new Error("Choose a person on the roster.");
+  }
+  return { store, staff };
+}
+
 export async function addDevelopmentWork(input: {
-  staffId: string;
+  staffId?: string;
+  storeId?: string;
   weekStart?: string;
   date?: string;
   hours: string;
@@ -669,15 +745,16 @@ export async function addDevelopmentWork(input: {
 }) {
   const who = await access();
   assertPermission(who, "edit_development");
-  const staff = await prisma.staff.findUnique({ where: { id: input.staffId } });
-  if (!staff || !staff.active || !seesStoreId(who, staff.storeId)) throw new Error("Choose a person on the roster.");
-  const converted = convertHours(input.hours);
-  if (input.hours.trim() && !converted.converted) throw new Error("Choose hours from the list.");
+  const requestedStaff = input.staffId?.trim() ?? "";
+  const staff = requestedStaff ? await prisma.staff.findUnique({ where: { id: requestedStaff } }) : null;
+  if (requestedStaff && (!staff || !staff.active || !seesStoreId(who, staff.storeId))) {
+    throw new Error("Choose a person on the roster.");
+  }
+  const storeId = staff?.storeId || input.storeId || "";
+  const store = await prisma.store.findUnique({ where: { id: storeId } });
+  if (!store || !seesStoreId(who, store.id)) throw new Error("Choose a restaurant.");
   const tasks = new Set((await prisma.developmentTask.findMany()).map((task) => task.label));
-  const hours = converted.hours;
-  const trainingNeeded = tasks.has(input.trainingNeeded) ? input.trainingNeeded : "";
-  const comments = input.comments.trim().slice(0, 2000);
-  if (!hours && !trainingNeeded && !comments) throw new Error("Enter hours, a development activity, or a comment.");
+  const fields = developmentEntryFields(input.hours, input.trainingNeeded, input.comments, tasks);
   const count = input.weeks ?? 1;
   if (!Number.isInteger(count) || count < 1 || count > 52) throw new Error("Enter a number of weeks from 1 to 52.");
   const start = input.date || input.weekStart || "";
@@ -686,15 +763,48 @@ export async function addDevelopmentWork(input: {
     const activityDate = addDays(start, offset * 7);
     const weekStart = mondayOf(activityDate);
     const week = await prisma.developmentWeek.upsert({
-      where: { storeId_weekStart: { storeId: staff.storeId, weekStart } },
-      create: { storeId: staff.storeId, weekStart, date: weekStart },
+      where: { storeId_weekStart: { storeId: store.id, weekStart } },
+      create: { storeId: store.id, weekStart, date: weekStart },
       update: { date: weekStart },
     });
     await prisma.developmentEntry.create({
-      data: { weekId: week.id, staffId: staff.id, hours, trainingNeeded, comments, date: activityDate },
+      data: { weekId: week.id, staffId: staff?.id ?? null, ...fields, date: activityDate },
     });
   }
   return { weeks: count, weekStart: mondayOf(start), date: start };
+}
+
+export async function updateDevelopmentEntry(
+  id: string,
+  input: { storeId: string; staffId?: string; date: string; hours: string; trainingNeeded: string; comments: string },
+) {
+  const who = await access();
+  assertPermission(who, "edit_development");
+  const entry = await prisma.developmentEntry.findUnique({ where: { id }, include: { week: true } });
+  if (!entry || !seesStoreId(who, entry.week.storeId)) throw new Error("That activity is no longer on the week.");
+  if (!developmentDateAllowed(input.date)) throw new Error("Choose a date from last week through four weeks ahead.");
+  const { store, staff } = await developmentStoreAndTrainer(who, input.storeId, input.staffId?.trim() ?? "");
+  const tasks = new Set((await prisma.developmentTask.findMany()).map((task) => task.label));
+  const fields = developmentEntryFields(input.hours, input.trainingNeeded, input.comments, tasks);
+  const weekStart = mondayOf(input.date);
+  const week = await prisma.developmentWeek.upsert({
+    where: { storeId_weekStart: { storeId: store.id, weekStart } },
+    create: { storeId: store.id, weekStart, date: weekStart },
+    update: { date: weekStart },
+  });
+  await prisma.developmentEntry.update({
+    where: { id: entry.id },
+    data: { weekId: week.id, staffId: staff?.id ?? null, date: input.date, ...fields },
+  });
+  return { id: entry.id, date: input.date };
+}
+
+export async function deleteDevelopmentEntry(id: string) {
+  const who = await access();
+  assertPermission(who, "edit_development");
+  const entry = await prisma.developmentEntry.findUnique({ where: { id }, include: { week: true } });
+  if (!entry || !seesStoreId(who, entry.week.storeId)) throw new Error("That activity is no longer on the week.");
+  await prisma.developmentEntry.delete({ where: { id: entry.id } });
 }
 
 async function requireRosterEditor() {

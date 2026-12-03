@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/ui";
 import { access, allows } from "@/lib/access";
 import { parseCsv } from "@/lib/csv";
 import { developmentCsv, getDevelopment } from "@/lib/development";
-import { many, one, storeLabel } from "@/lib/format";
+import { many, one, sessionWindow, storeLabel, todayIso } from "@/lib/format";
 import { emptyTrainingExport, REPORTS, getReports, reportCsv, reportHeading, statusOptions, type ReportKind } from "@/lib/reports";
 import { reportTypeOptions, trainingAreaLabel, type TrainingArea } from "@/lib/schedule";
 
@@ -117,13 +117,21 @@ export default async function ReportsPage({
   if (trainingType === "development") {
     const activityFilter = one(params.activityFilter) === "1";
     const activities = activityFilter ? many(params.activity) : null;
+    const legacyDate = !one(params.range) ? one(params.date) || one(params.week) : "";
+    const developmentRange = one(params.range) || (legacyDate ? "custom" : "all");
+    const developmentWindow =
+      developmentRange === "all"
+        ? null
+        : sessionWindow(todayIso(), developmentRange, legacyDate || one(params.from), legacyDate || one(params.to));
     const data = await getDevelopment({
-      date: one(params.date) || one(params.week),
+      date: developmentWindow?.start,
       storeNumbers: entire ? undefined : requested,
       none,
       position: one(params.position),
       staffIds: personIds,
-      span: "day",
+      allDates: !developmentWindow,
+      from: developmentWindow?.start,
+      to: developmentWindow?.end,
     });
     const file = await developmentCsv({
       date: data.date,
@@ -135,14 +143,15 @@ export default async function ReportsPage({
       statuses,
       activities,
       typeLabel,
-      span: "day",
+      allDates: !developmentWindow,
+      from: developmentWindow?.start,
+      to: developmentWindow?.end,
     });
     const parsed = parseCsv(file.csv);
-    const weeks = [{ value: data.date, label: data.label }];
     return (
       <ReportScreen
         title={LABELS.development}
-        description="Development hours and activities for the selected date. Each activity is its own row. The table, CSV, PDF, and print use the same rows."
+        description="Development hours and activities for the selected dates. All Dates, a preset, or a custom range applies to the table, CSV, PDF, and print. Each activity is its own row."
         heading={{ title: "Development", restaurants: file.restaurants, filters: file.filters }}
         headers={parsed[0] ?? []}
         rows={parsed.slice(1)}
@@ -152,7 +161,9 @@ export default async function ReportsPage({
           entire,
           none: data.selectedStores.length === 0,
           stores: data.selectedStores,
-          date: data.date,
+          range: developmentRange,
+          from: developmentWindow && developmentRange === "custom" ? developmentWindow.start : "",
+          to: developmentWindow && developmentRange === "custom" ? developmentWindow.end : "",
           position: data.position,
           personIds,
           rows: one(params.rows) === "all" ? "all" : "",
@@ -184,18 +195,18 @@ export default async function ReportsPage({
             path=""
             position={data.position}
             positions={data.positionOptions}
-            range="all"
-            from=""
-            to=""
-            week={data.date}
-            weeks={weeks}
+            range={developmentRange}
+            from={developmentWindow && developmentRange === "custom" ? developmentWindow.start : ""}
+            to={developmentWindow && developmentRange === "custom" ? developmentWindow.end : ""}
+            week=""
+            weeks={[]}
             rows={one(params.rows) === "all" ? "all" : "work"}
             statusOptions={statusOptions("development", (personIds?.length ?? 0) === 1)}
             selectedStatuses={statuses}
-            showDates={false}
+            showDates
             showModules
             showPath={false}
-            showWeek
+            showWeek={false}
             showRows
           />
         }

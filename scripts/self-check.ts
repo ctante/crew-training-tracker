@@ -3,14 +3,14 @@ import { compareTrainers, trainerPositionRank } from "../src/lib/constants";
 import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getRosterPage, getSchedule, getScheduledSessions, getSignOffRoster, getTrainee, markModuleLinkOk, matchLogin, updateProgress, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
-import { getReports, reportCsv, reportPdf } from "../src/lib/reports";
+import { getReports, listDate, reportCsv, reportPdf } from "../src/lib/reports";
 import { chooseDisplayName, employeeOnRosterList, isPlaceholderName, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, rosterNamesLikelySame, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { addDays, daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
 import { activeNavHref, navigationLabels } from "../src/lib/navigation";
 import { COMING_SOON_TITLE } from "../src/components/coming-soon";
 import { HELP_GUIDES } from "../src/lib/help";
-import { addDevelopmentPerson, addDevelopmentWork, convertHours, copyDevelopmentWeek, deactivateDevelopmentPerson, developmentDayHeading, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
+import { addDevelopmentPerson, addDevelopmentWork, convertHours, copyDevelopmentWeek, deactivateDevelopmentPerson, deleteDevelopmentEntry, developmentCsv, developmentDayHeading, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentEntry, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
 import { adminSections, allows, requirePermission } from "../src/lib/access";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, overridesFor, PERMISSIONS, roleDefaults } from "../src/lib/permissions";
 import { changeOwnerPassword } from "../src/lib/owner";
@@ -1378,8 +1378,66 @@ Zed Unqualified,05207,Shift Manager,No
     ]);
     assert.equal(missed.entries, 0);
     assert.equal(missed.unmatched[0]?.name, "Nobody Development");
+    const openWork = await addDevelopmentWork({
+      storeId: developmentStore.id,
+      date: due,
+      hours: "1",
+      trainingNeeded: "",
+      comments: "No Trainer",
+    });
+    assert.equal(openWork.date, due);
+    const openRow = await prisma.developmentEntry.findFirstOrThrow({ where: { comments: "No Trainer", staffId: null } });
+    const openSchedule = await getSchedule({ storeNumber: "05207" }, { role: "admin" });
+    const openCard = openSchedule.sessions.find((session) => session.id === openRow.id);
+    assert.equal(openCard?.traineeName, "—");
+    assert.equal(openCard?.trainerName, "");
+    const openReport = await developmentCsv({ store: "05207", allDates: true, typeLabel: "Manager Development" });
+    assert.ok(openReport.csv.includes("No Trainer"));
+    assert.ok(openReport.csv.includes("—"));
+    assert.ok(openReport.csv.includes(listDate(due)));
+    assert.equal(openReport.csv.includes("Week of"), false);
+    assert.ok(openReport.filters.some((line) => line.startsWith("Date: All Dates")));
+    const notedWeek = await prisma.developmentWeek.findFirstOrThrow({ where: { storeId: developmentStore.id, weekStart: mondayOf(due) } });
+    await prisma.developmentWeek.update({ where: { id: notedWeek.id }, data: { notes: "Store note check" } });
+    const noted = await developmentCsv({ store: "05207", from: due, to: due, typeLabel: "Manager Development" });
+    assert.ok(noted.csv.includes("Store note check"));
+    assert.ok(noted.csv.includes(listDate(notedWeek.date || mondayOf(due))));
+    assert.ok(noted.filters.some((line) => line.startsWith(`Date: ${due} to ${due}`)));
+    await updateDevelopmentEntry(openRow.id, {
+      storeId: developmentStore.id,
+      staffId: developmentPerson.id,
+      date: due,
+      hours: "2",
+      trainingNeeded: "",
+      comments: "Trainer Added",
+    });
+    const updated = await prisma.developmentEntry.findUniqueOrThrow({ where: { id: openRow.id } });
+    assert.equal(updated.staffId, developmentPerson.id);
+    assert.equal(updated.hours, "2");
+    assert.equal(updated.comments, "Trainer Added");
+    await updateDevelopmentEntry(openRow.id, {
+      storeId: developmentStore.id,
+      date: due,
+      hours: "2",
+      trainingNeeded: "",
+      comments: "Trainer Cleared",
+    });
+    assert.equal((await prisma.developmentEntry.findUniqueOrThrow({ where: { id: openRow.id } })).staffId, null);
+    const ranged = await developmentCsv({
+      store: "05207",
+      from: due,
+      to: due,
+      typeLabel: "Manager Development",
+    });
+    assert.ok(ranged.csv.includes("Trainer Cleared"));
+    assert.ok(ranged.csv.includes(listDate(due)));
+    assert.equal(ranged.csv.includes("Week of"), false);
+    assert.ok(ranged.filters.some((line) => line.includes(`${due} to ${due}`)));
+    await deleteDevelopmentEntry(openRow.id);
+    assert.equal(await prisma.developmentEntry.findUnique({ where: { id: openRow.id } }), null);
   } finally {
     await prisma.developmentEntry.deleteMany({ where: { staffId: developmentPerson.id } });
+    await prisma.developmentEntry.deleteMany({ where: { staffId: null, week: { storeId: developmentStore.id } } });
     await prisma.developmentWeek.deleteMany({ where: { storeId: developmentStore.id, weekStart: "2026-11-23" } });
     await prisma.staff.delete({ where: { id: developmentPerson.id } });
   }
