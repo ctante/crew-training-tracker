@@ -735,7 +735,7 @@ export function reportCsv(kind: ReportKind, data: ReportData): { filename: strin
       return { filename: "time-to-complete.csv", csv: toCsv(rows) };
     }
     const rows = [
-      ["Restaurant", "Person", "Status", "Foundation Done", "Path Done"],
+      ["Restaurant", "Person", "Status", "Foundation Completed", "Path Completed"],
       ...peopleRows(data, (row) => row.inTimeWindow).map((row) => [row.storeNumber, row.person, row.statuses.join(", "), row.foundationDone, row.pathDone]),
     ];
     return { filename: "time-to-complete.csv", csv: toCsv(rows) };

@@ -65,13 +65,18 @@ export default async function HomePage({
         </p>
       ) : null}
 
-      <div className="mb-4 flex gap-2">
-        <Chip href={withParams("/crew-training/board", { store: storeNumber, q: query }, { view: null })} active={view === "board"}>
-          Trainees
-        </Chip>
-        <Chip href={withParams("/crew-training/board", { store: storeNumber, q: query }, { view: "sessions" })} active={view === "sessions"}>
-          Scheduled sessions
-        </Chip>
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <FilterSelect
+          label="View"
+          name="view"
+          value={view === "sessions" ? "sessions" : ""}
+          basePath="/crew-training/board"
+          query={view === "sessions" ? sessionQuery : current}
+          options={[
+            { value: "", label: "Trainees" },
+            { value: "sessions", label: "Scheduled sessions" },
+          ]}
+        />
       </div>
 
       {sessions ? (
@@ -118,55 +123,51 @@ function TraineeBoard({
         </p>
       ) : null}
 
-      <div className="mt-5 flex gap-2 overflow-x-auto pb-1">
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {data.locked ? null : (
-          <Chip href={withParams("/crew-training/board", current, { store: null })} active={!storeNumber}>
-            All restaurants
-          </Chip>
+          <FilterSelect
+            label="Restaurant"
+            name="store"
+            value={storeNumber}
+            basePath="/crew-training/board"
+            query={current}
+            options={[
+              { value: "", label: "All restaurants" },
+              ...data.stores.map((store) => ({
+                value: store.number,
+                label: `${storeLabel(store.number)} · ${store.activeTrainees}`,
+              })),
+            ]}
+          />
         )}
-        {data.stores.map((store) => (
-          <Chip
-            key={store.number}
-            href={withParams("/crew-training/board", current, { store: store.number })}
-            active={storeNumber === store.number}
-          >
-            {storeLabel(store.number)}
-            <span className="ml-1 text-ink/50">{store.activeTrainees}</span>
-          </Chip>
-        ))}
-      </div>
-
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {(
-          [
-            ["ACTIVE", "Active"],
-            ["PAUSED", "Paused"],
-            ["COMPLETED", "Completed"],
-            ["all", "Everyone"],
-          ] as const
-        ).map(([value, label]) => (
-          <Chip
-            key={value}
-            href={withParams("/crew-training/board", current, { status: value === "ACTIVE" ? null : value })}
-            active={status === value}
-          >
-            {label}
-          </Chip>
-        ))}
-        {(
-          [
-            ["", "Any flag"],
-            ["overdue", "Overdue"],
-            ["today", "Due today"],
-            ["stalled", "Stalled"],
-            ["path", "Choose path"],
-          ] as const
-        ).map(([value, label]) => (
-          <Chip key={label} href={withParams("/crew-training/board", current, { flag: value || null })} active={flag === value}>
-            {label}
-          </Chip>
-        ))}
-        <div className="ml-auto min-w-48 flex-1 sm:max-w-xs">
+        <FilterSelect
+          label="Status"
+          name="status"
+          value={status === "ACTIVE" ? "" : status}
+          basePath="/crew-training/board"
+          query={current}
+          options={[
+            { value: "", label: "Active" },
+            { value: "PAUSED", label: "Paused" },
+            { value: "COMPLETED", label: "Completed" },
+            { value: "all", label: "Everyone" },
+          ]}
+        />
+        <FilterSelect
+          label="Flag"
+          name="flag"
+          value={flag}
+          basePath="/crew-training/board"
+          query={current}
+          options={[
+            { value: "", label: "Any flag" },
+            { value: "overdue", label: "Overdue" },
+            { value: "today", label: "Due today" },
+            { value: "stalled", label: "Stalled" },
+            { value: "path", label: "Choose path" },
+          ]}
+        />
+        <div className="min-w-48">
           <Suspense fallback={null}>
             <TraineeSearch />
           </Suspense>
@@ -229,7 +230,7 @@ function SessionsPanel({
   const tabs = [
     ["scheduled", `Scheduled ${sessions.counts.scheduled}`],
     ["overdue", `Overdue ${sessions.counts.overdue}`],
-    ["done", `Done ${sessions.counts.done}`],
+    ["done", `Completed ${sessions.counts.done}`],
     ["all", `All ${sessions.counts.all}`],
   ] as const;
   return (
@@ -261,7 +262,7 @@ function SessionsPanel({
         </Suspense>
       </div>
       {mode === "overdue" ? (
-        <p className="mt-3 text-sm text-ink/60">Dated before today and not done. The date range above does not change this list.</p>
+        <p className="mt-3 text-sm text-ink/60">Dated before today and not completed. The date range above does not change this list.</p>
       ) : (
         <p className="mt-3 text-sm text-ink/60">
           {shown.length} session{shown.length === 1 ? "" : "s"} in this list.
@@ -340,7 +341,7 @@ function TraineeSessions({
                 · {formatShortDate(row.date)} · {row.trainerName || "No trainer"}
               </span>
             </span>
-            <Flag kind={row.completed ? "done" : "today"}>{row.completed ? "Done" : "Not done"}</Flag>
+            <Flag kind={row.completed ? "done" : "today"}>{row.completed ? "Completed" : "Not completed"}</Flag>
           </li>
         ))}
       </ul>
@@ -366,19 +367,6 @@ function Stat({
       <p className={`font-display text-4xl leading-none ${color}`}>{value}</p>
       <p className="mt-1 text-xs text-ink/55">{hint}</p>
     </article>
-  );
-}
-
-function Chip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href}
-      className={`inline-flex min-h-10 shrink-0 items-center rounded-full border px-3 text-sm font-semibold ${
-        active ? "border-bark bg-bark text-white" : "border-line bg-card text-ink"
-      }`}
-    >
-      {children}
-    </Link>
   );
 }
 

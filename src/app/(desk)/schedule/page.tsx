@@ -174,7 +174,7 @@ export async function ScheduleScreen({
           options={[
             { value: "scheduled", label: `Scheduled ${upcoming.length}` },
             { value: "overdue", label: `Overdue ${overdue.length}` },
-            { value: "done", label: `Done ${doneInRange.length}` },
+            { value: "done", label: `Completed ${doneInRange.length}` },
           ]}
         />
       </div>
@@ -241,7 +241,7 @@ export async function ScheduleScreen({
 
       <section className="mt-6">
         {tab === "overdue" ? (
-          <p className="text-sm text-ink/60">Dated before today and not done. The date menu does not change this list.</p>
+          <p className="text-sm text-ink/60">Dated before today and not completed. The date menu does not change this list.</p>
         ) : (
           <p className="text-sm text-ink/60">
             {formatShortDate(window.start)}
@@ -249,7 +249,7 @@ export async function ScheduleScreen({
           </p>
         )}
         <h2 className="mt-4 font-display text-2xl">
-          {tab === "overdue" ? "Overdue" : tab === "done" ? "Done" : "Scheduled"}
+          {tab === "overdue" ? "Overdue" : tab === "done" ? "Completed" : "Scheduled"}
         </h2>
         <ScheduleGroups
           sessions={tab === "overdue" ? overdue : tab === "done" ? doneInRange : upcoming}

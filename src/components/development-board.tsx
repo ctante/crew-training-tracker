@@ -239,7 +239,7 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
           </button>
           {canEdit ? (
             <button className={editing ? primaryButton : ghostButton} type="button" onClick={() => setEditing((value) => !value)}>
-              {editing ? "Done editing" : "Edit"}
+              {editing ? "Finish editing" : "Edit"}
             </button>
           ) : null}
           {managePeople ? (
