@@ -6,7 +6,7 @@ import { SECTION_TITLES, type SectionId } from "./constants";
 import { prisma } from "./db";
 import { mapJobTitle, onActiveRoster, visibleLinkedWhere } from "./employees";
 import { daysBetween, selectReportStores, sessionWindow, todayIso } from "./format";
-import { activeTrainingPaths, onTrainingPaths, summarize, type TrainingPath } from "./progress";
+import { activeTrainingPaths, onTrainingPaths, parseTrainingPath, summarize, trainingPaths, type TrainingPath } from "./progress";
 
 export const REPORTS = ["completion", "overdue", "trainers", "time", "path", "modules", "schedule", "development"] as const;
 export type ReportKind = (typeof REPORTS)[number];
@@ -101,6 +101,10 @@ type TraineeBundle = {
   foundationDone: string;
   foundationPercent: number;
   pathDone: string;
+  onService: boolean;
+  onProduction: boolean;
+  serviceDone: string;
+  productionDone: string;
   overdue: { trainerName: string; date: string; sortOrder: number; moduleName: string; sectionTitle: string }[];
   completedInRange: { trainerName: string; date: string; sortOrder: number; moduleName: string; sectionTitle: string }[];
 };
@@ -113,6 +117,38 @@ function asSection(value: string): SectionId {
 function sectionOnPath(section: SectionId, paths: TrainingPath[]): boolean {
   if (section === "ORIENTATION" || section === "FOUNDATION") return true;
   return paths.includes(section as TrainingPath);
+}
+
+function pathCompletionDate(
+  snaps: { section: SectionId; completed: boolean; completedDate: string | null }[],
+  path: TrainingPath,
+  held: TrainingPath[],
+  firstPath: TrainingPath | null,
+  trainee: { firstPathCompletedOn: string | null; enrollments: { path: string; completedOn: string | null }[] },
+): string {
+  if (!held.includes(path)) return "";
+  const required = snaps.filter((row) =>
+    firstPath === path
+      ? row.section === "ORIENTATION" || row.section === "FOUNDATION" || row.section === path
+      : row.section === path,
+  );
+  if (required.length === 0 || required.some((row) => !row.completed)) return "";
+  const stored =
+    trainee.enrollments.find((row) => row.path === path)?.completedOn ||
+    (firstPath === path ? trainee.firstPathCompletedOn : "");
+  if (stored && /^\d{4}-\d{2}-\d{2}$/.test(stored)) return stored;
+  return (
+    required
+      .map((row) => row.completedDate)
+      .filter((date): date is string => Boolean(date))
+      .sort()
+      .at(-1) ?? ""
+  );
+}
+
+function completedDateCell(iso: string, onPath: boolean): string {
+  if (!onPath) return "—";
+  return iso ? listDate(iso) : "—";
 }
 
 function traineeHasModule(
@@ -219,7 +255,7 @@ export async function getReports(filters: {
   const rangeIsAll = !filters.range || filters.range === "all";
   const fetched = await prisma.trainee.findMany({
     where: { store: { number: { in: selected } }, ...visibleLinkedWhere(Boolean(filters.showInactive)) },
-    include: { store: true, employee: { select: { active: true } }, modules: { include: { module: true } } },
+    include: { store: true, employee: { select: { active: true } }, modules: { include: { module: true } }, enrollments: true },
     orderBy: [{ store: { number: "asc" } }, { name: "asc" }],
   });
   const trainees = fetched.filter((trainee) => {
@@ -261,6 +297,10 @@ export async function getReports(filters: {
     const scheduleComplete = paths.length > 0 && progress.total > 0 && progress.completed === progress.total;
     const rosterActive = onActiveRoster(trainee);
     const pathDone = trainee.firstPathCompletedOn || (scheduleComplete ? progress.lastCompletedDate ?? "" : "");
+    const held = trainingPaths(trainee.path, trainee.secondPath);
+    const firstPath = parseTrainingPath(trainee.path);
+    const serviceDone = pathCompletionDate(snaps, "SERVICE", held, firstPath, trainee);
+    const productionDone = pathCompletionDate(snaps, "PRODUCTION", held, firstPath, trainee);
     const onPath = (section: SectionId) => sectionOnPath(section, paths);
     return {
       id: trainee.id,
@@ -279,6 +319,10 @@ export async function getReports(filters: {
       foundationDone,
       foundationPercent: foundation.percent,
       pathDone,
+      onService: held.includes("SERVICE"),
+      onProduction: held.includes("PRODUCTION"),
+      serviceDone,
+      productionDone,
       overdue: visible
         .filter(
           (row) =>
@@ -564,6 +608,8 @@ export async function getReports(filters: {
     const mark = personMarks(row);
     const foundationIn = Boolean(row.foundationDone) && row.foundationDone >= window.start && row.foundationDone <= window.end;
     const pathIn = Boolean(row.pathDone) && row.pathDone >= window.start && row.pathDone <= window.end;
+    const serviceIn = Boolean(row.serviceDone) && row.serviceDone >= window.start && row.serviceDone <= window.end;
+    const productionIn = Boolean(row.productionDone) && row.productionDone >= window.start && row.productionDone <= window.end;
     return {
       id: row.id,
       storeNumber: row.storeNumber,
@@ -571,11 +617,14 @@ export async function getReports(filters: {
       statuses: mark.statuses,
       date: mark.date,
       foundationDone: row.foundationDone ? listDate(row.foundationDone) : "Not completed",
+      foundationCompleted: row.foundationDone ? listDate(row.foundationDone) : "—",
+      serviceCompleted: completedDateCell(row.serviceDone, row.onService),
+      productionCompleted: completedDateCell(row.productionDone, row.onProduction),
       pathDone: row.pathDone ? listDate(row.pathDone) : row.paths.length ? "In progress" : "Needs a path",
       daysToFoundation: row.foundationDone ? daysBetween(row.startDate, row.foundationDone) : null,
       daysToPath: row.pathDone ? daysBetween(row.startDate, row.pathDone) : null,
       foundationPercent: row.foundationPercent,
-      inTimeWindow: rangeIsAll || foundationIn || pathIn,
+      inTimeWindow: rangeIsAll || foundationIn || pathIn || serviceIn || productionIn,
       overdue: row.overdue.filter((session) => rangeIsAll || (session.date >= window.start && session.date <= window.end)),
       completed: row.completedInRange,
     };
@@ -729,14 +778,30 @@ export function reportCsv(kind: ReportKind, data: ReportData): { filename: strin
   if (kind === "time") {
     if (onePerson) {
       const rows = [
-        ["Section", "Module", "Status", "Date"],
-        ...moduleRowsFor(data, onePerson.id).map((row) => [row.sectionTitle, row.moduleName, row.status, row.date]),
+        ["Section", "Module", "Status", "Date", "Foundation Completed", "Service Completed", "Production Completed"],
+        ...moduleRowsFor(data, onePerson.id).map((row) => [
+          row.sectionTitle,
+          row.moduleName,
+          row.status,
+          row.date,
+          onePerson.foundationCompleted,
+          onePerson.serviceCompleted,
+          onePerson.productionCompleted,
+        ]),
       ];
       return { filename: "time-to-complete.csv", csv: toCsv(rows) };
     }
     const rows = [
-      ["Restaurant", "Person", "Status", "Foundation Completed", "Path Completed"],
-      ...peopleRows(data, (row) => row.inTimeWindow).map((row) => [row.storeNumber, row.person, row.statuses.join(", "), row.foundationDone, row.pathDone]),
+      ["Restaurant", "Person", "Status", "Foundation Completed", "Path Completed", "Service Completed", "Production Completed"],
+      ...peopleRows(data, (row) => row.inTimeWindow).map((row) => [
+        row.storeNumber,
+        row.person,
+        row.statuses.join(", "),
+        row.foundationCompleted,
+        row.pathDone,
+        row.serviceCompleted,
+        row.productionCompleted,
+      ]),
     ];
     return { filename: "time-to-complete.csv", csv: toCsv(rows) };
   }

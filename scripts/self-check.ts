@@ -651,6 +651,23 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(production?.history, false);
     assert.equal(production?.progress.completed, 0);
     assert.ok((production?.progress.total ?? 0) > 0);
+    await prisma.traineePath.update({
+      where: { traineeId_path: { traineeId: createdId, path: "SERVICE" } },
+      data: { completedOn: "2026-11-15" },
+    });
+    const timeCsv = reportCsv(
+      "time",
+      await getReports({ storeNumbers: [storeOnly.number], entireOrg: false, range: "all" }),
+    ).csv;
+    const header = timeCsv.split("\n")[0] ?? "";
+    assert.ok(header.includes("Foundation Completed"));
+    assert.ok(header.includes("Path Completed"));
+    assert.ok(header.includes("Service Completed"));
+    assert.ok(header.includes("Production Completed"));
+    const line = timeCsv.split("\n").find((row) => row.includes("Second Path Check"));
+    assert.ok(line);
+    assert.ok(line.includes("Nov 15, 2026"));
+    assert.ok(line.includes("—"));
   } finally {
     await prisma.trainee.deleteMany({ where: { name: "Second Path Check" } });
     await prisma.staff.deleteMany({ where: { name: { in: ["Idem Trainer", "Other Trainer"] } } });
