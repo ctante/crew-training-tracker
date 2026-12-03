@@ -7,6 +7,8 @@ export function Shell({
   showAdmin,
   showReports,
   showDevelopment,
+  showCrewTrainerTraining,
+  showManagerTraining,
   showAddTrainee,
   signedInLabel,
   showChangePassword,
@@ -16,6 +18,8 @@ export function Shell({
   showAdmin: boolean;
   showReports: boolean;
   showDevelopment: boolean;
+  showCrewTrainerTraining: boolean;
+  showManagerTraining: boolean;
   showAddTrainee: boolean;
   signedInLabel: string;
   showChangePassword: boolean;
@@ -28,7 +32,13 @@ export function Shell({
           <p className="font-display text-xl leading-tight text-sun">Individual Training System (ITS)</p>
           <p className="mt-1 text-sm text-white/70">Signed in · {signedInLabel}</p>
         </Link>
-        <SideNav showAdmin={showAdmin} showReports={showReports} showDevelopment={showDevelopment} />
+        <SideNav
+          showAdmin={showAdmin}
+          showReports={showReports}
+          showDevelopment={showDevelopment}
+          showCrewTrainerTraining={showCrewTrainerTraining}
+          showManagerTraining={showManagerTraining}
+        />
         <div className="mt-auto space-y-3 px-5 pb-5">
           {showChangePassword ? (
             <Link href="/account/password" className="block text-xs font-semibold text-white/70 underline-offset-2 hover:underline">
@@ -74,7 +84,13 @@ export function Shell({
         ) : null}
         <main className="mx-auto w-full max-w-6xl px-4 py-5 pb-28 print:max-w-none print:px-0 print:py-0 lg:px-8 lg:py-8 lg:pb-12">{children}</main>
       </div>
-      <TabNav showAdmin={showAdmin} showReports={showReports} showDevelopment={showDevelopment} />
+      <TabNav
+        showAdmin={showAdmin}
+        showReports={showReports}
+        showDevelopment={showDevelopment}
+        showCrewTrainerTraining={showCrewTrainerTraining}
+        showManagerTraining={showManagerTraining}
+      />
     </div>
   );
 }

@@ -15,6 +15,8 @@ export default async function DeskLayout({ children }: { children: React.ReactNo
       showAdmin={canOpenAdmin(who)}
       showReports={allows(who, "reports")}
       showDevelopment={allows(who, "view_development")}
+      showCrewTrainerTraining={allows(who, "view_crew_trainer_training")}
+      showManagerTraining={allows(who, "view_manager_training")}
       showAddTrainee={allows(who, "trainees_edit")}
       signedInLabel={signedInLabel(who)}
       showChangePassword={canChangeOwnPassword(who)}

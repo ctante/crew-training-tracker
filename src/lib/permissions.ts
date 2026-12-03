@@ -56,6 +56,20 @@ export const PERMISSIONS = [
     adminGrant: false,
   },
   {
+    key: "view_crew_trainer_training",
+    label: "View Crew Trainer Training",
+    detail: "Open the Crew Trainer Training board, schedule, trainees, and path.",
+    group: "Training",
+    adminGrant: false,
+  },
+  {
+    key: "view_manager_training",
+    label: "View Manager Training",
+    detail: "Open the Manager Training board, schedule, trainees, and path.",
+    group: "Training",
+    adminGrant: false,
+  },
+  {
     key: "edit_development",
     label: "Edit development",
     detail: "Change weekly hours, comments, and store notes, copy last week, and import a development sheet. With Manage roster, add and edit people on that page.",

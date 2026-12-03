@@ -9,12 +9,14 @@ import { prisma } from "../src/lib/db";
 import { addDays, daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
 import { navigationLabels } from "../src/lib/navigation";
 import { COMING_SOON_TITLE } from "../src/components/coming-soon";
+import { HELP_GUIDES } from "../src/lib/help";
 import { addDevelopmentPerson, addDevelopmentWork, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
-import { adminSections } from "../src/lib/access";
-import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, overridesFor, roleDefaults } from "../src/lib/permissions";
+import { adminSections, allows, requirePermission } from "../src/lib/access";
+import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, overridesFor, PERMISSIONS, roleDefaults } from "../src/lib/permissions";
 import { changeOwnerPassword } from "../src/lib/owner";
 import { matchUserLogin, resetAppUserPassword, saveAppUser } from "../src/lib/users";
 import { loadModuleSeeds } from "../src/lib/module-csv";
+import { developmentScheduleHref, scheduleTypeOptions } from "../src/lib/schedule";
 import { renderReportPdf } from "../src/lib/pdf-report";
 import { inferPathChoice, summarize, trainingPaths } from "../src/lib/progress";
 import { parseDevelopmentReport } from "../src/lib/roster/parse";
@@ -28,7 +30,19 @@ async function main() {
   assert.deepEqual(navigationLabels().find((item) => item.label === "Crew Training")?.items, ["Board", "Schedule", "Trainees", "Path"]);
   assert.deepEqual(navigationLabels().find((item) => item.label === "Manager Development")?.items, ["Schedule", "Development"]);
   assert.deepEqual(navigationLabels({ development: false }).map((item) => item.label).includes("Manager Development"), false);
+  assert.equal(
+    navigationLabels({ crewTrainerTraining: false, managerTraining: false }).some(
+      (item) => item.label === "Crew Trainer Training" || item.label === "Manager Training",
+    ),
+    false,
+  );
+  assert.equal(navigationLabels({ crewTrainerTraining: true, managerTraining: false }).some((item) => item.label === "Crew Trainer Training"), true);
+  assert.equal(navigationLabels({ crewTrainerTraining: true, managerTraining: false }).some((item) => item.label === "Manager Training"), false);
   assert.equal(COMING_SOON_TITLE, "Coming Soon");
+  for (const guide of HELP_GUIDES) {
+    assert.ok(guide.steps.some((step) => step.includes("View Crew Trainer Training") && step.includes("View Manager Training")));
+  }
+  assert.ok(HELP_GUIDES.find((guide) => guide.id === "ADMIN")?.steps.some((step) => step.includes("Role Defaults")));
   assert.equal(mapJobTitle("PRIMARY MAIN. PERSON"), "Crew Person");
   const samplePdf = Buffer.from(
     renderReportPdf({
@@ -1089,6 +1103,76 @@ Zed Unqualified,05207,Shift Manager,No
   assert.equal(formatHourTotal(4), "4");
   assert.equal(roleDefaults("USER").view_development, false);
   assert.equal(roleDefaults("MANAGER").view_development, true);
+  for (const role of ["USER", "MANAGER", "SUPERVISOR"] as const) {
+    assert.equal(roleDefaults(role).view_crew_trainer_training, false);
+    assert.equal(roleDefaults(role).view_manager_training, false);
+  }
+  assert.equal(roleDefaults("ADMIN").view_crew_trainer_training, true);
+  assert.equal(roleDefaults("ADMIN").view_manager_training, true);
+  assert.equal(allows({ role: "owner" }, "view_crew_trainer_training"), true);
+  assert.equal(allows({ role: "owner" }, "view_manager_training"), true);
+  assert.equal(allows({ role: "store", storeId: "s", storeNumber: "05207" }, "view_crew_trainer_training"), false);
+  assert.equal(allows({ role: "store", storeId: "s", storeNumber: "05207" }, "view_manager_training"), false);
+  assert.equal(
+    allows(
+      { role: "manager", userId: "m", name: "M", storeId: "s", storeNumber: "05207", permissions: { ...roleDefaults("MANAGER"), view_manager_training: true } },
+      "view_manager_training",
+    ),
+    true,
+  );
+  assert.ok(PERMISSIONS.some((item) => item.key === "view_crew_trainer_training" && item.adminGrant === false));
+  assert.ok(PERMISSIONS.some((item) => item.key === "view_manager_training" && item.adminGrant === false));
+  const trainingUser = {
+    role: "user" as const,
+    userId: "training-user",
+    name: "Training User",
+    storeId: "s",
+    storeNumber: "05207",
+    permissions: roleDefaults("USER"),
+  };
+  await assert.rejects(() => requirePermission("view_crew_trainer_training", trainingUser));
+  await assert.rejects(() => requirePermission("view_manager_training", trainingUser));
+  await requirePermission("view_crew_trainer_training", { role: "admin", permissions: roleDefaults("ADMIN") });
+  await requirePermission("view_manager_training", {
+    role: "supervisor",
+    userId: "training-supervisor",
+    name: "Training Supervisor",
+    storeIds: ["s"],
+    storeNumbers: ["05207"],
+    permissions: { ...roleDefaults("SUPERVISOR"), view_manager_training: true },
+  });
+  const crewKinds = [...new Set(loadModuleSeeds().map((seed) => seed.kind))].sort();
+  assert.deepEqual(crewKinds, ["app", "campus", "floor"]);
+  const scheduleUser = {
+    role: "user" as const,
+    userId: "schedule-user",
+    name: "Schedule User",
+    storeId: "store",
+    storeNumber: "05207",
+    permissions: roleDefaults("USER"),
+  };
+  const scheduleManager = {
+    role: "manager" as const,
+    userId: "schedule-manager",
+    name: "Schedule Manager",
+    storeId: "store",
+    storeNumber: "05207",
+    permissions: roleDefaults("MANAGER"),
+  };
+  assert.deepEqual(
+    scheduleTypeOptions(scheduleUser).map((option) => option.value),
+    ["all", "crew", "campus", "floor", "app"],
+  );
+  assert.deepEqual(
+    scheduleTypeOptions(scheduleManager).map((option) => option.value),
+    ["all", "crew", "development", "campus", "floor", "app"],
+  );
+  assert.equal(scheduleTypeOptions(scheduleUser).some((option) => option.value === "development"), false);
+  assert.equal(developmentScheduleHref({ date: "2026-12-02", storeNumber: "05207", name: "Ada Lane" }, false), undefined);
+  assert.equal(
+    developmentScheduleHref({ date: "2026-12-02", storeNumber: "05207", name: "Ada Lane" }, true),
+    "/development?date=2026-12-02&store=05207&q=Ada%20Lane",
+  );
   assert.equal(roleDefaults("MANAGER").edit_development, false);
   assert.equal(roleDefaults("ADMIN").edit_development, true);
   const developmentStore = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });
@@ -1179,7 +1263,49 @@ Zed Unqualified,05207,Shift Manager,No
       false,
     );
     const schedule = await getSchedule({ storeNumber: "05207", query: "Development Check" });
-    assert.ok(schedule.sessions.some((session) => session.kind === "development" && session.date === wednesday && session.moduleName === "Wednesday Activity"));
+    const visibleCard = schedule.sessions.find(
+      (session) => session.kind === "development" && session.date === wednesday && session.moduleName === "Wednesday Activity",
+    );
+    assert.ok(visibleCard?.href?.startsWith("/development?date="));
+    const hiddenSchedule = await getSchedule(
+      { storeNumber: "05207", query: "Development Check" },
+      {
+        role: "user",
+        userId: "schedule-hidden",
+        name: "Schedule Hidden",
+        storeId: developmentStore.id,
+        storeNumber: "05207",
+        permissions: roleDefaults("USER"),
+      },
+    );
+    assert.equal(hiddenSchedule.sessions.some((session) => session.kind === "development"), false);
+    assert.equal(hiddenSchedule.sessions.some((session) => session.href?.includes("/development")), false);
+    const revokedSchedule = await getSchedule(
+      { storeNumber: "05207", query: "Development Check" },
+      {
+        role: "manager",
+        userId: "schedule-revoked",
+        name: "Schedule Revoked",
+        storeId: developmentStore.id,
+        storeNumber: "05207",
+        permissions: { ...roleDefaults("MANAGER"), view_development: false },
+      },
+    );
+    assert.equal(revokedSchedule.sessions.some((session) => session.kind === "development"), false);
+    const grantedSchedule = await getSchedule(
+      { storeNumber: "05207", query: "Development Check" },
+      {
+        role: "user",
+        userId: "schedule-granted",
+        name: "Schedule Granted",
+        storeId: developmentStore.id,
+        storeNumber: "05207",
+        permissions: { ...roleDefaults("USER"), view_development: true },
+      },
+    );
+    const grantedCard = grantedSchedule.sessions.find((session) => session.kind === "development" && session.date === wednesday);
+    assert.equal(grantedCard?.moduleName, "Wednesday Activity");
+    assert.ok(grantedCard?.href?.startsWith("/development?date="));
     const missed = await importDevelopmentRows([
       { storeNumber: "05207", name: "Nobody Development", hours: "1", comments: "Nope", weekStart: "2026-11-23" },
     ]);

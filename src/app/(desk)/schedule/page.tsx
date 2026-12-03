@@ -4,9 +4,11 @@ import { FilterSelect } from "@/components/filter-select";
 import { ScheduleGroups } from "@/components/schedule-groups";
 import { TraineeSearch } from "@/components/trainee-search";
 import { PageHeader } from "@/components/ui";
+import { access } from "@/lib/access";
 import { groupByTrainerPosition } from "@/lib/constants";
 import { getSchedule } from "@/lib/data";
 import { formatMonth, formatShortDate, monthGrid, one, sessionWindow, shiftMonth, storeLabel, withParams } from "@/lib/format";
+import { scheduleShowsDevelopment, scheduleTypeOptions } from "@/lib/schedule";
 
 export const dynamic = "force-dynamic";
 
@@ -36,14 +38,21 @@ export async function ScheduleScreen({
   const tab = one(params.tab) || "scheduled";
   const query = one(params.q);
   const range = one(params.range) || "today";
-  const type = lockedType ?? (one(params.type) || "all");
+  const who = await access();
+  const canDevelopment = scheduleShowsDevelopment(who);
+  const typeOptions = scheduleTypeOptions(who);
+  const requestedType = one(params.type) || "all";
+  const type = lockedType ?? (typeOptions.some((option) => option.value === requestedType) ? requestedType : "all");
   const path = lockedType === "crew" ? "/crew-training/schedule" : lockedType === "development" ? "/manager-development/schedule" : "/schedule";
-  const data = await getSchedule({
-    storeNumber,
-    trainerId,
-    month: one(params.month),
-    query,
-  });
+  const data = await getSchedule(
+    {
+      storeNumber,
+      trainerId,
+      month: one(params.month),
+      query,
+    },
+    who,
+  );
   const window = sessionWindow(data.today, range, one(params.from), one(params.to));
   const inWindow = (date: string) => date >= window.start && date <= window.end;
   const current = {
@@ -87,12 +96,14 @@ export async function ScheduleScreen({
         title={store ? storeLabel(store.number) : "All Restaurants"}
         description={
           lockedType === "crew"
-            ? "Crew Training only. The master Schedule lists every activity type."
+            ? "Crew Training only."
             : lockedType === "development"
               ? "Development activities for the selected date."
               : store
-                ? `GM ${store.gmNames.join(", ") || "not listed"}. This schedule lists every activity type.`
-                : "Every scheduled activity: crew training, development, and later types."
+                ? `GM ${store.gmNames.join(", ") || "not listed"}. ${canDevelopment ? "This schedule lists crew training and development." : "This schedule lists crew training."}`
+                : canDevelopment
+                  ? "Every scheduled activity you can open: crew training and development."
+                  : "Every scheduled crew training activity."
         }
       />
       <div className="mb-4 max-w-xs">
@@ -154,14 +165,7 @@ export async function ScheduleScreen({
             value={type}
             basePath={path}
             query={current}
-            options={[
-              { value: "all", label: "All" },
-              { value: "crew", label: "Crew Training" },
-              { value: "development", label: "Development" },
-              { value: "campus", label: "Campus" },
-              { value: "floor", label: "Floor" },
-              { value: "app", label: "App" },
-            ]}
+            options={typeOptions}
           />
         )}
         <FilterSelect

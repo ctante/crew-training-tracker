@@ -31,6 +31,7 @@ import {
   splitTitles,
   todayIso,
 } from "./format";
+import { developmentScheduleHref, scheduleShowsDevelopment } from "./schedule";
 import {
   hasProgressMark,
   inferPathChoice,
@@ -1060,8 +1061,12 @@ function matchesTraineeName(name: string, query?: string) {
   return name.toLowerCase().includes(needle);
 }
 
-export async function getSchedule(filters: { storeNumber?: string; trainerId?: string; month?: string; query?: string; showInactive?: boolean }) {
-  const who = await access();
+export async function getSchedule(
+  filters: { storeNumber?: string; trainerId?: string; month?: string; query?: string; showInactive?: boolean },
+  scope?: Access,
+) {
+  const who = scope ?? (await access());
+  const includeDevelopment = scheduleShowsDevelopment(who);
   const storeWhere = storeNumberWhere(who, filters.storeNumber);
   const today = todayIso();
   const month = filters.month && /^\d{4}-\d{2}$/.test(filters.month) ? filters.month : currentMonthKey();
@@ -1140,19 +1145,20 @@ export async function getSchedule(filters: { storeNumber?: string; trainerId?: s
       traineeStatus: row.trainee.status,
     };
   };
-  const developmentRows = filters.trainerId
-    ? []
-    : await prisma.developmentEntry.findMany({
-        where: {
-          OR: [{ hours: { not: "" } }, { trainingNeeded: { not: "" } }, { comments: { not: "" } }],
-          staff: {
-            active: true,
-            ...visibleLinkedWhere(Boolean(filters.showInactive)),
-            ...(storeWhere ? { store: storeWhere } : {}),
+  const developmentRows =
+    !includeDevelopment || filters.trainerId
+      ? []
+      : await prisma.developmentEntry.findMany({
+          where: {
+            OR: [{ hours: { not: "" } }, { trainingNeeded: { not: "" } }, { comments: { not: "" } }],
+            staff: {
+              active: true,
+              ...visibleLinkedWhere(Boolean(filters.showInactive)),
+              ...(storeWhere ? { store: storeWhere } : {}),
+            },
           },
-        },
-        include: { staff: { include: { store: true } } },
-      });
+          include: { staff: { include: { store: true } } },
+        });
   const developmentSessions: ScheduleSession[] = developmentRows.flatMap((row) => {
     if (!matchesTraineeName(row.staff.name, filters.query)) return [];
     const activity = row.trainingNeeded || row.comments || "Development";
@@ -1171,7 +1177,10 @@ export async function getSchedule(filters: { storeNumber?: string; trainerId?: s
         timeLabel: row.hours,
         kind: "development",
         itemType: "Development",
-        href: `/development?date=${row.date}&store=${row.staff.store.number}&q=${encodeURIComponent(row.staff.name)}`,
+        href: developmentScheduleHref(
+          { date: row.date, storeNumber: row.staff.store.number, name: row.staff.name },
+          includeDevelopment,
+        ),
         trainerName: "",
         trainerIsGm: false,
         overdue: false,
