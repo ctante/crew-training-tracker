@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { resetUserPermissionsAction, saveUserAction } from "@/app/actions";
+import { ChoiceMenu } from "@/components/choice-menu";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { PERMISSIONS, roleDefaults, ROLE_SUMMARIES, type Permission, type PermissionMap, type RoleDefaultMap, type UserRole } from "@/lib/permissions";
 import type { UserRecord } from "@/lib/users";
@@ -91,77 +92,31 @@ export function UserForm({
       {user?.sharedStore ? (
         <p className="text-sm text-ink/70">This is the shared login for restaurant {user.storeNumbers[0]}. Anyone there can sign in with that username, or leave the username blank and use the password.</p>
       ) : null}
-      <label className="text-sm font-semibold">
-        Role
-        <select
-          className={`${fieldClass} mt-1`}
-          value={role}
-          onChange={(event) => chooseRole(event.target.value as UserRole)}
-        >
-          {roles.map((item) => (
-            <option key={item} value={item}>
-              {ROLE_TITLE[item]}
-            </option>
-          ))}
-        </select>
-      </label>
+      <ChoiceMenu
+        label="Role"
+        value={role}
+        onChange={(next) => chooseRole(next as UserRole)}
+        options={roles.map((item) => ({ value: item, label: ROLE_TITLE[item] }))}
+      />
       <p className="text-sm text-ink/70">{ROLE_SUMMARIES.find((item) => item.role === role)?.text}</p>
       {role === "ADMIN" ? (
         <p className="text-sm font-semibold">Restaurants: every restaurant.</p>
       ) : manyStores ? (
-        <fieldset>
-          <legend className="text-sm font-semibold">Restaurants</legend>
-          <div className="mt-2 flex gap-2">
-            <button
-              className={ghostButton}
-              type="button"
-              onClick={() => {
-                const allOn = stores.length > 0 && stores.every((store) => storeIds.includes(store.id));
-                setStoreIds(allOn ? [] : stores.map((store) => store.id));
-              }}
-            >
-              Select All
-              <span className="ml-2 text-xs font-normal">Seleccionar todo</span>
-            </button>
-            <button className={ghostButton} type="button" onClick={() => setStoreIds([])}>
-              Clear All
-              <span className="ml-2 text-xs font-normal">Borrar todo</span>
-            </button>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {stores.map((store) => (
-              <label key={store.id} className="inline-flex min-h-11 items-center gap-2 rounded-full border border-line bg-paper px-3 text-sm font-semibold">
-                <input
-                  type="checkbox"
-                  className="h-5 w-5 accent-brick"
-                  checked={storeIds.includes(store.id)}
-                  onChange={(event) => {
-                    setStoreIds((current) =>
-                      event.target.checked ? [...current, store.id] : current.filter((id) => id !== store.id),
-                    );
-                  }}
-                />
-                {store.number}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <ChoiceMenu
+          label="Restaurants"
+          multiple
+          values={storeIds}
+          onValuesChange={setStoreIds}
+          summary={storeIds.length === 0 ? "No Restaurants" : storeIds.length === stores.length ? "All Restaurants" : storeIds.map((id) => stores.find((store) => store.id === id)?.number ?? id).join(", ") || "Selected"}
+          options={stores.map((store) => ({ value: store.id, label: store.number }))}
+        />
       ) : (
-        <label className="text-sm font-semibold">
-          Restaurant
-          <select
-            className={`${fieldClass} mt-1`}
-            value={storeIds[0] ?? ""}
-            onChange={(event) => setStoreIds(event.target.value ? [event.target.value] : [])}
-          >
-            <option value="">Choose one</option>
-            {stores.map((store) => (
-              <option key={store.id} value={store.id}>
-                {store.number}
-              </option>
-            ))}
-          </select>
-        </label>
+        <ChoiceMenu
+          label="Restaurant"
+          value={storeIds[0] ?? ""}
+          onChange={(next) => setStoreIds(next ? [next] : [])}
+          options={[{ value: "", label: "Choose One" }, ...stores.map((store) => ({ value: store.id, label: store.number }))]}
+        />
       )}
       <label className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold">
         <input type="checkbox" name="active" value="yes" defaultChecked={user?.active ?? true} className="h-5 w-5 accent-brick" />

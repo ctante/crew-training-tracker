@@ -3,8 +3,9 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createTraineeAction } from "@/app/actions";
+import { ChoiceMenu } from "@/components/choice-menu";
 import { EmployeeNameField } from "@/components/employee-name-field";
-import { fieldClass, primaryButton } from "@/components/ui";
+import { primaryButton } from "@/components/ui";
 
 export function NewTraineeForm({
   stores,
@@ -38,33 +39,33 @@ export function NewTraineeForm({
       }}
     >
       <EmployeeNameField storeField="storeId" label="Name" />
-      <label className="text-sm font-semibold">
-        Restaurant
-        <select className={`${fieldClass} mt-1`} name="storeId" required defaultValue={stores[0]?.id}>
-          {stores.map((store) => (
-            <option key={store.id} value={store.id}>
-              {store.number}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="text-sm font-semibold">
-        Language
-        <select className={`${fieldClass} mt-1`} name="language" defaultValue="en">
-          <option value="en">English</option>
-          <option value="es">Spanish</option>
-        </select>
-      </label>
-      <label className="text-sm font-semibold">
-        Path
-        <select className={`${fieldClass} mt-1`} name="path" required defaultValue="">
-          <option value="" disabled>
-            Choose a path
-          </option>
-          <option value="SERVICE">Service</option>
-          <option value="PRODUCTION">Production</option>
-        </select>
-      </label>
+      <ChoiceMenu
+        label="Restaurant"
+        name="storeId"
+        required
+        defaultValue={stores[0]?.id ?? ""}
+        options={stores.map((store) => ({ value: store.id, label: store.number }))}
+      />
+      <ChoiceMenu
+        label="Language"
+        name="language"
+        defaultValue="en"
+        options={[
+          { value: "en", label: "English" },
+          { value: "es", label: "Spanish" },
+        ]}
+      />
+      <ChoiceMenu
+        label="Path"
+        name="path"
+        required
+        defaultValue=""
+        options={[
+          { value: "", label: "Choose a Path" },
+          { value: "SERVICE", label: "Service" },
+          { value: "PRODUCTION", label: "Production" },
+        ]}
+      />
       {error ? <p className="text-sm text-brick-dark">{error}</p> : null}
       <button className={primaryButton} disabled={pending} type="submit">
         {pending ? "Adding" : "Create schedule"}

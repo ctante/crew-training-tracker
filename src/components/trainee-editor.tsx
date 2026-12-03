@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { saveProgressAction } from "@/app/actions";
+import { ChoiceMenu } from "@/components/choice-menu";
 import { ModuleLinks } from "@/components/module-links";
 import { Flag, fieldClass } from "@/components/ui";
 import { groupByTrainerPosition } from "@/lib/constants";
@@ -166,32 +167,26 @@ function ModuleCard({
           ) : null}
         </label>
         {canSchedule ? (
-        <label className="block text-sm font-semibold">
-          Qualified trainer
-          <select
-            className={`${fieldClass} mt-1`}
+        <div className="block text-sm font-semibold">
+          <ChoiceMenu
+            label="Qualified Trainer"
             value={state.trainerValue}
-            onChange={(event) => persist({ ...state, trainerValue: event.target.value })}
-          >
-            <option value="">Unassigned</option>
-            <option value="orientation">Orientation</option>
-            {groups.map((group) => (
-              <optgroup key={group.position} label={group.position}>
-                {group.people.map((trainer) => (
-                  <option key={trainer.id} value={`staff:${trainer.id}`}>
-                    {trainer.name}
-                    {trainer.isGm ? " · GM" : ""}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-            {customLabel ? <option value={state.trainerValue}>{customLabel} (imported name)</option> : null}
-            {!known && state.trainerValue.startsWith("staff:") ? (
-              <option value={state.trainerValue}>
-                {module.trainerLabel || "Assigned trainer"} (not qualified)
-              </option>
-            ) : null}
-          </select>
+            onChange={(next) => persist({ ...state, trainerValue: next })}
+            options={[
+              { value: "", label: "Unassigned" },
+              { value: "orientation", label: "Orientation" },
+              ...groups.flatMap((group) =>
+                group.people.map((trainer) => ({
+                  value: `staff:${trainer.id}`,
+                  label: `${group.position} · ${trainer.name}${trainer.isGm ? " · GM" : ""}`,
+                })),
+              ),
+              ...(customLabel ? [{ value: state.trainerValue, label: `${customLabel} (imported name)` }] : []),
+              ...(!known && state.trainerValue.startsWith("staff:")
+                ? [{ value: state.trainerValue, label: `${module.trainerLabel || "Assigned trainer"} (not qualified)` }]
+                : []),
+            ]}
+          />
           {trainers.length === 0 ? (
             <span className="mt-1 block font-normal text-ink/55">
               No qualified trainers at this restaurant. Add them under Admin, then Trainer / Manager.
@@ -199,7 +194,7 @@ function ModuleCard({
           ) : (
             <span className="mt-1 block font-normal text-ink/55">From this restaurant&apos;s qualified roster.</span>
           )}
-        </label>
+        </div>
         ) : (
           <p className="text-sm">
             <span className="font-semibold">Trainer</span>
