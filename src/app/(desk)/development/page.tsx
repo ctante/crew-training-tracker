@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { copyDevelopmentAction, importDevelopmentAction } from "@/app/actions";
+import { ChoiceMenu } from "@/components/choice-menu";
 import { DevelopmentBoard } from "@/components/development-board";
 import { PrintButton } from "@/components/print-button";
 import { Flash, PageHeader, fieldClass, ghostButton, primaryButton } from "@/components/ui";
@@ -84,33 +85,23 @@ export default async function DevelopmentPage({
           <input className={`${fieldClass} mt-1`} type="date" name="date" defaultValue={data.weekStart} required />
         </label>
         {data.canChooseStores ? (
-          <label className="text-sm font-semibold">
-            Restaurant
-            <select className={`${fieldClass} mt-1`} name="store" defaultValue={data.store || "all"}>
-              <option value="all">All</option>
-              {data.stores.map((number) => (
-                <option key={number} value={number}>
-                  {number}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ChoiceMenu
+            label="Restaurant"
+            name="store"
+            defaultValue={data.store || "all"}
+            options={[{ value: "all", label: "All" }, ...data.stores.map((number) => ({ value: number, label: number }))]}
+          />
         ) : null}
         <label className="text-sm font-semibold">
           Person
           <input className={`${fieldClass} mt-1`} name="q" defaultValue={data.query} placeholder="Name contains" />
         </label>
-        <label className="text-sm font-semibold">
-          Position
-          <select className={`${fieldClass} mt-1`} name="position" defaultValue={data.position || "all"}>
-            <option value="all">All positions</option>
-            {data.positionOptions.map((position) => (
-              <option key={position} value={position}>
-                {position}
-              </option>
-            ))}
-          </select>
-        </label>
+        <ChoiceMenu
+          label="Position"
+          name="position"
+          defaultValue={data.position || "all"}
+          options={[{ value: "all", label: "All Positions" }, ...data.positionOptions.map((position) => ({ value: position, label: position }))]}
+        />
         <button className={primaryButton} type="submit">
           Apply
         </button>

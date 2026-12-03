@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { addModuleAction, previewSpanishAction } from "@/app/actions";
 import { LinkHint, ModuleLinks } from "@/components/module-links";
+import { ChoiceMenu } from "@/components/choice-menu";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { Disclosure } from "@/components/disclosure";
 
@@ -42,15 +43,17 @@ export function AddModuleForm({ language }: { language: "en" | "es" }) {
           Close
         </button>
       </div>
-      <label className="text-sm font-semibold">
-        Section
-        <select className={`${fieldClass} mt-1`} name="section" defaultValue="FOUNDATION">
-          <option value="ORIENTATION">Orientation</option>
-          <option value="FOUNDATION">Foundation</option>
-          <option value="SERVICE">Service</option>
-          <option value="PRODUCTION">Production</option>
-        </select>
-      </label>
+      <ChoiceMenu
+        label="Section"
+        name="section"
+        defaultValue="FOUNDATION"
+        options={[
+          { value: "ORIENTATION", label: "Orientation" },
+          { value: "FOUNDATION", label: "Foundation" },
+          { value: "SERVICE", label: "Service" },
+          { value: "PRODUCTION", label: "Production" },
+        ]}
+      />
       <label className="text-sm font-semibold">
         Time
         <input className={`${fieldClass} mt-1`} name="timeLabel" placeholder="10 min" />
@@ -63,14 +66,16 @@ export function AddModuleForm({ language }: { language: "en" | "es" }) {
         Videos
         <input className={`${fieldClass} mt-1`} name="videoCount" inputMode="numeric" />
       </label>
-      <label className="text-sm font-semibold">
-        Credit
-        <select className={`${fieldClass} mt-1`} name="credit" defaultValue="">
-          <option value="">Blank (on the floor)</option>
-          <option value="Auto">Auto</option>
-          <option value="Manual">Manual</option>
-        </select>
-      </label>
+      <ChoiceMenu
+        label="Credit"
+        name="credit"
+        defaultValue=""
+        options={[
+          { value: "", label: "Blank (on the floor)" },
+          { value: "Auto", label: "Auto" },
+          { value: "Manual", label: "Manual" },
+        ]}
+      />
       <label className="text-sm font-semibold sm:col-span-2">
         Link
         <textarea className={`${fieldClass} mt-1 min-h-20`} name="link" value={link} onChange={(event) => setLink(event.target.value)} placeholder="One link per line" />

@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { bulkSignOffAction, getSignOffRosterAction } from "@/app/actions";
+import { ChoiceMenu } from "@/components/choice-menu";
 import { CollapsibleSections } from "@/components/collapsible-sections";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { SECTIONS, SECTION_TITLES, type SectionId } from "@/lib/constants";
@@ -126,22 +127,17 @@ export function BulkSignOff({
       {error ? <p className="rounded-2xl bg-brick/10 px-4 py-3 text-sm font-semibold text-brick-dark">{error}</p> : null}
       {notice ? <p className="rounded-2xl bg-moss/15 px-4 py-3 text-sm font-semibold text-moss">{notice}</p> : null}
 
-      <label className="block max-w-xs text-sm font-semibold">
-        Store
-        <select
-          className={`${fieldClass} mt-1`}
-          value={storeId}
-          onChange={(event) => loadStore(event.target.value)}
-        >
-          <option value="">Choose a store</option>
-          {stores.length > 1 ? <option value="all">All Stores</option> : null}
-          {stores.map((store) => (
-            <option key={store.id} value={store.id}>
-              {store.number}
-            </option>
-          ))}
-        </select>
-      </label>
+      <ChoiceMenu
+        className="max-w-xs"
+        label="Store"
+        value={storeId}
+        onChange={loadStore}
+        options={[
+          { value: "", label: "Choose a Store" },
+          ...(stores.length > 1 ? [{ value: "all", label: "All Stores" }] : []),
+          ...stores.map((store) => ({ value: store.id, label: store.number })),
+        ]}
+      />
 
       {storeId ? (
         <section className="rounded-3xl border border-line bg-card p-4">
@@ -157,17 +153,12 @@ export function BulkSignOff({
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
-            <label className="block text-sm font-semibold">
-              Position
-              <select className={`${fieldClass} mt-1`} value={position} onChange={(event) => setPosition(event.target.value)}>
-                <option value="">All Positions</option>
-                {positions.map((item) => (
-                  <option key={item} value={item}>
-                    {item}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <ChoiceMenu
+              label="Position"
+              value={position}
+              onChange={setPosition}
+              options={[{ value: "", label: "All Positions" }, ...positions.map((item) => ({ value: item, label: item }))]}
+            />
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <button

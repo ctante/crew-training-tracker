@@ -1,4 +1,6 @@
-import { fieldClass } from "@/components/ui";
+"use client";
+
+import { ChoiceMenu } from "@/components/choice-menu";
 
 export function PositionSelect({
   name = "position",
@@ -19,13 +21,16 @@ export function PositionSelect({
     a.localeCompare(b, "en", { sensitivity: "base" }),
   );
   return (
-    <select className={fieldClass} name={name} form={form} defaultValue={defaultValue} required={required}>
-      {allowBlank || !required || !defaultValue ? <option value="">{required ? "Choose a position" : "All"}</option> : null}
-      {options.map((position) => (
-        <option key={position} value={position}>
-          {position}
-        </option>
-      ))}
-    </select>
+    <ChoiceMenu
+      label="Position"
+      name={name}
+      form={form}
+      required={required}
+      defaultValue={defaultValue}
+      options={[
+        ...(allowBlank || !required || !defaultValue ? [{ value: "", label: required ? "Choose a Position" : "All" }] : []),
+        ...options.map((position) => ({ value: position, label: position })),
+      ]}
+    />
   );
 }

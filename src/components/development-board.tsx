@@ -10,6 +10,7 @@ import {
   updateDevelopmentEntryAction,
   updateDevelopmentPersonAction,
 } from "@/app/actions";
+import { ChoiceMenu } from "@/components/choice-menu";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { Disclosure } from "@/components/disclosure";
 import { MAPPED_POSITIONS } from "@/lib/constants";
@@ -114,70 +115,50 @@ export function DevelopmentBoard({
                       Date
                       <input className={`${fieldClass} mt-1`} type="date" name="date" form={`edit-${person.entryId}`} defaultValue={person.date || week} required />
                     </label>
-                    <label className="text-sm font-semibold">
-                      Restaurant
-                      <select
-                        className={`${fieldClass} mt-1`}
-                        name="storeId"
-                        form={`edit-${person.entryId}`}
-                        value={editStoreId}
-                        onChange={(event) => setEditStoreId(event.target.value)}
-                      >
-                        {storeChoices.map((choice) => (
-                          <option key={choice.id} value={choice.id}>
-                            {choice.number}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="text-sm font-semibold">
-                      Trainer
-                      <select className={`${fieldClass} mt-1`} name="staffId" form={`edit-${person.entryId}`} defaultValue={person.id} key={`${editStoreId}:${person.entryId}`}>
-                        <option value="">—</option>
-                        {roster
+                    <ChoiceMenu
+                      label="Restaurant"
+                      name="storeId"
+                      form={`edit-${person.entryId}`}
+                      value={editStoreId}
+                      onChange={setEditStoreId}
+                      options={storeChoices.map((choice) => ({ value: choice.id, label: choice.number }))}
+                    />
+                    <ChoiceMenu
+                      key={`${editStoreId}:${person.entryId}`}
+                      label="Trainer"
+                      name="staffId"
+                      form={`edit-${person.entryId}`}
+                      defaultValue={person.id}
+                      options={[
+                        { value: "", label: "—" },
+                        ...roster
                           .filter((choice) => choice.storeId === editStoreId)
-                          .map((choice) => (
-                            <option key={choice.id} value={choice.id}>
-                              {choice.name}
-                              {choice.position ? ` · ${choice.position}` : ""}
-                            </option>
-                          ))}
-                        {person.id && !roster.some((choice) => choice.id === person.id) ? (
-                          <option value={person.id}>{person.name || "—"}</option>
-                        ) : null}
-                      </select>
-                    </label>
-                    <label className="text-sm font-semibold">
-                      Hours
-                      <select className={`${fieldClass} mt-1 w-28`} name="hours" form={`edit-${person.entryId}`} defaultValue={person.hours}>
-                        <option value=""> </option>
-                        {HOUR_CHOICES.map((choice) => (
-                          <option key={choice} value={choice}>
-                            {choice}
-                          </option>
-                        ))}
-                        {person.hours && !HOUR_CHOICES.includes(person.hours) ? <option value={person.hours}>{person.hours}</option> : null}
-                      </select>
-                    </label>
-                    <label className="text-sm font-semibold">
-                      {DEVELOPMENT_ACTIVITY.en}
-                      <select
-                        className={`${fieldClass} mt-1`}
-                        name="trainingNeeded"
-                        form={`edit-${person.entryId}`}
-                        defaultValue={tasks.includes(person.trainingNeeded) ? person.trainingNeeded : ""}
-                      >
-                        <option value=""> </option>
-                        {tasks.map((task) => (
-                          <option key={task} value={task}>
-                            {task}
-                          </option>
-                        ))}
-                        {person.trainingNeeded && !tasks.includes(person.trainingNeeded) ? (
-                          <option value={person.trainingNeeded}>{person.trainingNeeded}</option>
-                        ) : null}
-                      </select>
-                    </label>
+                          .map((choice) => ({ value: choice.id, label: `${choice.name}${choice.position ? ` · ${choice.position}` : ""}` })),
+                        ...(person.id && !roster.some((choice) => choice.id === person.id) ? [{ value: person.id, label: person.name || "—" }] : []),
+                      ]}
+                    />
+                    <ChoiceMenu
+                      label="Hours"
+                      name="hours"
+                      form={`edit-${person.entryId}`}
+                      defaultValue={person.hours}
+                      options={[
+                        { value: "", label: "—" },
+                        ...HOUR_CHOICES.map((choice) => ({ value: choice, label: choice })),
+                        ...(person.hours && !HOUR_CHOICES.includes(person.hours) ? [{ value: person.hours, label: person.hours }] : []),
+                      ]}
+                    />
+                    <ChoiceMenu
+                      label={DEVELOPMENT_ACTIVITY.en}
+                      name="trainingNeeded"
+                      form={`edit-${person.entryId}`}
+                      defaultValue={tasks.includes(person.trainingNeeded) ? person.trainingNeeded : ""}
+                      options={[
+                        { value: "", label: "—" },
+                        ...tasks.map((task) => ({ value: task, label: task })),
+                        ...(person.trainingNeeded && !tasks.includes(person.trainingNeeded) ? [{ value: person.trainingNeeded, label: person.trainingNeeded }] : []),
+                      ]}
+                    />
                     <label className="min-w-48 text-sm font-semibold">
                       Comments
                       <input className={`${fieldClass} mt-1`} name="comments" form={`edit-${person.entryId}`} defaultValue={person.comments} />
@@ -243,69 +224,53 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
               Date
               <input className={`${fieldClass} mt-1`} type="date" name="date" defaultValue={defaultDate || week} required />
             </label>
-            <label className="text-sm font-semibold">
-              Restaurant
-              <select
-                className={`${fieldClass} mt-1`}
-                name="workStoreId"
-                value={workStoreId}
-                required
-                onChange={(event) => {
-                  setWorkStoreId(event.target.value);
-                  setNameQuery("");
-                }}
-              >
-                <option value="">Choose a Restaurant</option>
-                {storeChoices.map((choice) => (
-                  <option key={choice.id} value={choice.id}>
-                    {choice.number}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm font-semibold">
-              Trainer
-              <input
-                className={`${fieldClass} mt-1`}
-                value={nameQuery}
-                placeholder="Search name"
-                aria-label="Search name"
-                onChange={(event) => setNameQuery(event.target.value)}
+            <ChoiceMenu
+              label="Restaurant"
+              name="workStoreId"
+              required
+              value={workStoreId}
+              onChange={(next) => {
+                setWorkStoreId(next);
+                setNameQuery("");
+              }}
+              options={[{ value: "", label: "Choose a Restaurant" }, ...storeChoices.map((choice) => ({ value: choice.id, label: choice.number }))]}
+            />
+            <div>
+              <label className="text-sm font-semibold">
+                Search Name
+                <input
+                  className={`${fieldClass} mt-1`}
+                  value={nameQuery}
+                  placeholder="Search name"
+                  aria-label="Search name"
+                  onChange={(event) => setNameQuery(event.target.value)}
+                  disabled={!workStoreId}
+                />
+              </label>
+              <ChoiceMenu
+                key={`${workStoreId}:${nameQuery}`}
+                label="Trainer"
+                name="staffId"
                 disabled={!workStoreId}
+                defaultValue=""
+                options={[
+                  { value: "", label: "—" },
+                  ...nameChoices.map((person) => ({ value: person.id, label: `${person.name}${person.position ? ` · ${person.position}` : ""}` })),
+                ]}
               />
-              <select className={`${fieldClass} mt-1`} name="staffId" disabled={!workStoreId} key={`${workStoreId}:${nameQuery}`}>
-                <option value="">—</option>
-                {nameChoices.map((person) => (
-                  <option key={person.id} value={person.id}>
-                    {person.name}
-                    {person.position ? ` · ${person.position}` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm font-semibold">
-              Hours
-              <select className={`${fieldClass} mt-1 w-28`} name="hours" defaultValue="">
-                <option value=""> </option>
-                {HOUR_CHOICES.map((choice) => (
-                  <option key={choice} value={choice}>
-                    {choice}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm font-semibold">
-              {DEVELOPMENT_ACTIVITY.en}
-              <span className="mt-0.5 block text-xs font-normal text-ink/50">{DEVELOPMENT_ACTIVITY.es}</span>
-              <select className={`${fieldClass} mt-1`} name="trainingNeeded" defaultValue="">
-                <option value=""> </option>
-                {tasks.map((task) => (
-                  <option key={task} value={task}>
-                    {task}
-                  </option>
-                ))}
-              </select>
-            </label>
+            </div>
+            <ChoiceMenu
+              label="Hours"
+              name="hours"
+              defaultValue=""
+              options={[{ value: "", label: "—" }, ...HOUR_CHOICES.map((choice) => ({ value: choice, label: choice }))]}
+            />
+            <ChoiceMenu
+              label={DEVELOPMENT_ACTIVITY.en}
+              name="trainingNeeded"
+              defaultValue=""
+              options={[{ value: "", label: "—" }, ...tasks.map((task) => ({ value: task, label: task }))]}
+            />
             <label className="min-w-48 text-sm font-semibold">
               Comments
               <input className={`${fieldClass} mt-1`} name="comments" />
@@ -455,22 +420,13 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
                                       aria-label={`Name for ${person.name}`}
                                       required
                                     />
-                                    <label className="mt-2 block text-xs font-semibold">
-                                      Store
-                                      <select
-                                        className={`${fieldClass} mt-1`}
-                                        name="storeId"
-                                        form={editForm}
-                                        defaultValue={item.id}
-                                        aria-label={`Store for ${person.name}`}
-                                      >
-                                        {storeChoices.map((choice) => (
-                                          <option key={choice.id} value={choice.id}>
-                                            {choice.number}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </label>
+                                    <ChoiceMenu
+                                      label="Store"
+                                      name="storeId"
+                                      form={editForm}
+                                      defaultValue={item.id}
+                                      options={storeChoices.map((choice) => ({ value: choice.id, label: choice.number }))}
+                                    />
                                     <div className="mt-2">
                                       <button className={ghostButton} type="submit" form={editForm}>
                                         Save person
@@ -491,62 +447,44 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
                               <td className="py-2 pr-3 align-top">
                                 <span className={managePeople ? "hidden print:inline" : undefined}>{person.position}</span>
                                 {managePeople && firstForPerson ? (
-                                  <select
-                                    className={`${fieldClass} print:hidden`}
+                                  <ChoiceMenu
+                                    label="Position"
                                     name="position"
                                     form={editForm}
-                                    defaultValue={positions.includes(person.position) ? person.position : positions[0] ?? "Crew Person"}
-                                    aria-label={`Position for ${person.name}`}
                                     required
-                                  >
-                                    {[...new Set([person.position, ...positions].filter(Boolean))].map((choice) => (
-                                      <option key={choice} value={choice}>
-                                        {choice}
-                                      </option>
-                                    ))}
-                                  </select>
+                                    defaultValue={positions.includes(person.position) ? person.position : positions[0] ?? "Crew Person"}
+                                    options={[...new Set([person.position, ...positions].filter(Boolean))].map((choice) => ({ value: choice, label: choice }))}
+                                  />
                                 ) : null}
                               </td>
                               <td className="py-2 pr-3 align-top">
                                 {showAll ? (
-                                  <select
-                                    className={`${fieldClass} w-28`}
+                                  <ChoiceMenu
+                                    label="Hours"
                                     name={`hours:${fieldId}`}
                                     defaultValue={person.hours}
-                                    aria-label={`Hours for ${person.name}`}
-                                  >
-                                    <option value=""> </option>
-                                    {HOUR_CHOICES.map((choice) => (
-                                      <option key={choice} value={choice}>
-                                        {choice}
-                                      </option>
-                                    ))}
-                                    {person.hours && !HOUR_CHOICES.includes(person.hours) ? (
-                                      <option value={person.hours}>{person.hours}</option>
-                                    ) : null}
-                                  </select>
+                                    options={[
+                                      { value: "", label: "—" },
+                                      ...HOUR_CHOICES.map((choice) => ({ value: choice, label: choice })),
+                                      ...(person.hours && !HOUR_CHOICES.includes(person.hours) ? [{ value: person.hours, label: person.hours }] : []),
+                                    ]}
+                                  />
                                 ) : (
                                   person.hours
                                 )}
                               </td>
                               <td className="py-2 pr-3 align-top">
                                 {showAll ? (
-                                  <select
-                                    className={fieldClass}
+                                  <ChoiceMenu
+                                    label={DEVELOPMENT_ACTIVITY.en}
                                     name={`training:${fieldId}`}
                                     defaultValue={tasks.includes(person.trainingNeeded) ? person.trainingNeeded : ""}
-                                    aria-label={`${DEVELOPMENT_ACTIVITY.en} for ${person.name}`}
-                                  >
-                                    <option value=""> </option>
-                                    {tasks.map((task) => (
-                                      <option key={task} value={task}>
-                                        {task}
-                                      </option>
-                                    ))}
-                                    {person.trainingNeeded && !tasks.includes(person.trainingNeeded) ? (
-                                      <option value={person.trainingNeeded}>{person.trainingNeeded}</option>
-                                    ) : null}
-                                  </select>
+                                    options={[
+                                      { value: "", label: "—" },
+                                      ...tasks.map((task) => ({ value: task, label: task })),
+                                      ...(person.trainingNeeded && !tasks.includes(person.trainingNeeded) ? [{ value: person.trainingNeeded, label: person.trainingNeeded }] : []),
+                                    ]}
+                                  />
                                 ) : (
                                   person.trainingNeeded
                                 )}

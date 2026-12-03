@@ -2,10 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { addDevelopmentPersonAction } from "@/app/actions";
 import { EmployeeNameField } from "@/components/employee-name-field";
+import { ChoiceMenu } from "@/components/choice-menu";
 import { PositionSelect } from "@/components/position-select";
 import { AdminNav } from "@/components/admin-nav";
 import { RosterPeople } from "@/components/roster-people";
-import { Flash, PageHeader, fieldClass, ghostButton, primaryButton } from "@/components/ui";
+import { Flash, PageHeader, ghostButton, primaryButton } from "@/components/ui";
 import { DEVELOPMENT_POSITIONS, TRAINER_MANAGER_LABEL, TRAINER_POSITION_ORDER, canonicalTrainerPosition } from "@/lib/constants";
 import { access, allows, seesStoreId } from "@/lib/access";
 import { getRosterPage } from "@/lib/data";
@@ -76,21 +77,15 @@ export default async function RosterPage({
           <input type="hidden" name="filterStore" value={storeFilter} />
           <input type="hidden" name="filterPosition" value={positionFilter} />
           <div className="mt-3 flex flex-wrap items-end gap-3">
-            <label className="text-sm font-semibold">
-              Store
-              <select className={`${fieldClass} mt-1`} name="storeId" defaultValue={storeChoices[0]?.id ?? ""} required>
-                {storeChoices.map((choice) => (
-                  <option key={choice.id} value={choice.id}>
-                    {choice.number}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <ChoiceMenu
+              label="Store"
+              name="storeId"
+              required
+              defaultValue={storeChoices[0]?.id ?? ""}
+              options={storeChoices.map((choice) => ({ value: choice.id, label: choice.number }))}
+            />
             <EmployeeNameField storeField="storeId" positionField="position" label="Name" />
-            <label className="text-sm font-semibold">
-              Position
-              <PositionSelect name="position" positions={positions} defaultValue="Crew Trainer" required />
-            </label>
+            <PositionSelect name="position" positions={positions} defaultValue="Crew Trainer" required />
             <button className={primaryButton} type="submit">
               Save person
             </button>
@@ -98,30 +93,18 @@ export default async function RosterPage({
         </form>
       ) : null}
       <form action="/admin/roster" className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm font-semibold">
-          Store
-          <span className="mt-0.5 block text-xs font-normal text-ink/50">Restaurante</span>
-          <select className={`${fieldClass} mt-1`} name="store" defaultValue={storeFilter || "all"}>
-            <option value="all">All · Todos</option>
-            {storeChoices.map((store) => (
-              <option key={store.id} value={store.number}>
-                {store.number}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm font-semibold">
-          Position
-          <span className="mt-0.5 block text-xs font-normal text-ink/50">Posición</span>
-          <select className={`${fieldClass} mt-1`} name="position" defaultValue={positionFilter || "all"}>
-            <option value="all">All · Todos</option>
-            {positionChoicesOnRoster.map((position) => (
-              <option key={position} value={position}>
-                {position}
-              </option>
-            ))}
-          </select>
-        </label>
+        <ChoiceMenu
+          label="Store"
+          name="store"
+          defaultValue={storeFilter || "all"}
+          options={[{ value: "all", label: "All · Todos" }, ...storeChoices.map((store) => ({ value: store.number, label: store.number }))]}
+        />
+        <ChoiceMenu
+          label="Position"
+          name="position"
+          defaultValue={positionFilter || "all"}
+          options={[{ value: "all", label: "All · Todos" }, ...positionChoicesOnRoster.map((position) => ({ value: position, label: position }))]}
+        />
         <button className={primaryButton} type="submit">
           Apply
         </button>

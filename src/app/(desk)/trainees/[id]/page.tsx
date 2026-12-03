@@ -7,6 +7,7 @@ import { SECTION_TITLES, languageName } from "@/lib/constants";
 import { access, allows } from "@/lib/access";
 import { getTrainee } from "@/lib/data";
 import { positionChoices } from "@/lib/employees";
+import { ChoiceMenu } from "@/components/choice-menu";
 import { PositionSelect } from "@/components/position-select";
 import { formatLongDate, formatMinutes, one, storeLabel, todayIso } from "@/lib/format";
 
@@ -82,13 +83,15 @@ export default async function TraineePage({
       ) : canPaths && !trainee.secondPath ? (
         <form action={setTraineePathAction} className="mb-4 flex flex-wrap items-end gap-3">
           <input type="hidden" name="id" value={trainee.id} />
-          <label className="text-sm font-semibold">
-            Path
-            <select className={`${fieldClass} mt-1`} name="path" defaultValue={trainee.path ?? "SERVICE"}>
-              <option value="SERVICE">Service</option>
-              <option value="PRODUCTION">Production</option>
-            </select>
-          </label>
+          <ChoiceMenu
+            label="Path"
+            name="path"
+            defaultValue={trainee.path ?? "SERVICE"}
+            options={[
+              { value: "SERVICE", label: "Service" },
+              { value: "PRODUCTION", label: "Production" },
+            ]}
+          />
           <button className={ghostButton} type="submit">
             Save path
           </button>
@@ -154,20 +157,13 @@ export default async function TraineePage({
                 Name
                 <input className={`${fieldClass} mt-1`} name="name" defaultValue={trainee.name} required />
               </label>
-              <label className="text-sm font-semibold">
-                Restaurant
-                <select className={`${fieldClass} mt-1`} name="storeId" defaultValue={trainee.storeId}>
-                  {trainee.stores.map((store) => (
-                    <option key={store.id} value={store.id}>
-                      {store.number}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-sm font-semibold">
-                Position
-                <PositionSelect name="position" positions={positions} defaultValue={trainee.position} required />
-              </label>
+              <ChoiceMenu
+                label="Restaurant"
+                name="storeId"
+                defaultValue={trainee.storeId}
+                options={trainee.stores.map((store) => ({ value: store.id, label: store.number }))}
+              />
+              <PositionSelect name="position" positions={positions} defaultValue={trainee.position} required />
               <label className="text-sm font-semibold">
                 Start date
                 <input className={`${fieldClass} mt-1`} type="date" name="startDate" defaultValue={trainee.startDate} required />
@@ -181,28 +177,31 @@ export default async function TraineePage({
             </>
           )}
           {canPaths && !trainee.secondPath ? (
-            <label className="text-sm font-semibold">
-              Path
-              <select className={`${fieldClass} mt-1`} name="path" required defaultValue={trainee.path ?? ""}>
-                <option value="" disabled>
-                  Choose a path
-                </option>
-                <option value="SERVICE">Service</option>
-                <option value="PRODUCTION">Production</option>
-              </select>
-            </label>
+            <ChoiceMenu
+              label="Path"
+              name="path"
+              required
+              defaultValue={trainee.path ?? ""}
+              options={[
+                { value: "", label: "Choose a Path" },
+                { value: "SERVICE", label: "Service" },
+                { value: "PRODUCTION", label: "Production" },
+              ]}
+            />
           ) : (
             <input type="hidden" name="path" value={trainee.path ?? ""} />
           )}
           {canDeactivate ? (
-            <label className="text-sm font-semibold">
-              Status
-              <select className={`${fieldClass} mt-1`} name="status" defaultValue={trainee.status}>
-                <option value="ACTIVE">Active</option>
-                <option value="PAUSED">Paused</option>
-                <option value="COMPLETED">Completed</option>
-              </select>
-            </label>
+            <ChoiceMenu
+              label="Status"
+              name="status"
+              defaultValue={trainee.status}
+              options={[
+                { value: "ACTIVE", label: "Active" },
+                { value: "PAUSED", label: "Paused" },
+                { value: "COMPLETED", label: "Completed" },
+              ]}
+            />
           ) : (
             <input type="hidden" name="status" value={trainee.status} />
           )}
@@ -215,13 +214,15 @@ export default async function TraineePage({
         {canEdit ? (
         <form action={changeLanguageAction} className="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">
           <input type="hidden" name="id" value={trainee.id} />
-          <label className="text-sm font-semibold">
-            Path language
-            <select className={`${fieldClass} mt-1`} name="language" defaultValue={trainee.language}>
-              <option value="en">English</option>
-              <option value="es">Spanish</option>
-            </select>
-          </label>
+          <ChoiceMenu
+            label="Path Language"
+            name="language"
+            defaultValue={trainee.language}
+            options={[
+              { value: "en", label: "English" },
+              { value: "es", label: "Spanish" },
+            ]}
+          />
           <button className={ghostButton} type="submit">
             Switch language
           </button>

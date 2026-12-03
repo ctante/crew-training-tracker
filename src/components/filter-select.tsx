@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { ChoiceMenu } from "@/components/choice-menu";
 
 export function FilterSelect({
   label,
@@ -21,32 +22,24 @@ export function FilterSelect({
 }) {
   const router = useRouter();
   return (
-    <label className="block min-w-40 flex-1 text-sm font-semibold">
-      {label}
-      <select
-        className="mt-1 block min-h-11 w-full rounded-2xl border border-line bg-white px-3 text-sm text-ink"
-        value={value}
-        onChange={(event) => {
-          const next = new URLSearchParams();
-          for (const [key, item] of Object.entries(query)) {
-            if (item && key !== name && !clear.includes(key)) next.set(key, item);
-          }
-          const chosen = event.target.value;
-          if (chosen) next.set(name, chosen);
-          if (name === "range" && chosen !== "custom") {
-            next.delete("from");
-            next.delete("to");
-          }
-          const text = next.toString();
-          router.push(text ? `${basePath}?${text}` : basePath);
-        }}
-      >
-        {options.map((option) => (
-          <option key={option.value || "empty"} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <ChoiceMenu
+      label={label}
+      className="min-w-40 flex-1"
+      value={value}
+      options={options}
+      onChange={(chosen) => {
+        const next = new URLSearchParams();
+        for (const [key, item] of Object.entries(query)) {
+          if (item && key !== name && !clear.includes(key)) next.set(key, item);
+        }
+        if (chosen) next.set(name, chosen);
+        if (name === "range" && chosen !== "custom") {
+          next.delete("from");
+          next.delete("to");
+        }
+        const text = next.toString();
+        router.push(text ? `${basePath}?${text}` : basePath);
+      }}
+    />
   );
 }

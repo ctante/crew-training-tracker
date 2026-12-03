@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { markModuleLinkOkAction, moveModuleAction, moveModuleSectionAction, removeModuleAction, restoreModuleAction, retranslateModuleAction, saveModuleAction } from "@/app/actions";
+import { ChoiceMenu } from "@/components/choice-menu";
 import { LinkHint, ModuleLinks } from "@/components/module-links";
 import { Flag, fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { Disclosure } from "@/components/disclosure";
@@ -282,19 +283,18 @@ function ModuleForm({
       </div>
       {open ? (
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-semibold sm:col-span-2">
-          Section
-          <select
-            className={`${fieldClass} mt-1`}
+        <div className="sm:col-span-2">
+          <ChoiceMenu
+            label="Section"
             value={section}
             disabled={pending}
-            onChange={(event) => {
-              const next = event.target.value as SectionId;
-              if (next === section) return;
+            onChange={(next) => {
+              const chosen = next as SectionId;
+              if (chosen === section) return;
               const previous = section;
-              setSection(next);
+              setSection(chosen);
               startTransition(async () => {
-                const result = await moveModuleSectionAction(module.id, next);
+                const result = await moveModuleSectionAction(module.id, chosen);
                 if (!result.ok) {
                   setSection(previous);
                   setStatus(result.error);
@@ -304,17 +304,12 @@ function ModuleForm({
                 router.refresh();
               });
             }}
-          >
-            {SECTIONS.map((item) => (
-              <option key={item} value={item}>
-                {sectionTitle(module.language, item)}
-              </option>
-            ))}
-          </select>
+            options={SECTIONS.map((item) => ({ value: item, label: sectionTitle(module.language, item) }))}
+          />
           <p className="mt-1 text-xs font-normal text-ink/60">
             Moving puts this module at the end of that section. The Spanish module moves with it, and saved progress stays.
           </p>
-        </label>
+        </div>
         <label className="text-sm font-semibold sm:col-span-2">
           Module
           <input className={`${fieldClass} mt-1`} value={name} onChange={(event) => setName(event.target.value)} />
@@ -332,14 +327,16 @@ function ModuleForm({
             onChange={(event) => setVideoCount(event.target.value)}
           />
         </label>
-        <label className="text-sm font-semibold">
-          Credit
-          <select className={`${fieldClass} mt-1`} value={credit} onChange={(event) => setCredit(event.target.value)}>
-            <option value="">Blank (on the floor)</option>
-            <option value="Auto">Auto</option>
-            <option value="Manual">Manual</option>
-          </select>
-        </label>
+        <ChoiceMenu
+          label="Credit"
+          value={credit}
+          onChange={setCredit}
+          options={[
+            { value: "", label: "Blank (on the floor)" },
+            { value: "Auto", label: "Auto" },
+            { value: "Manual", label: "Manual" },
+          ]}
+        />
         <label className="text-sm font-semibold sm:col-span-2">
           Link
           <textarea className={`${fieldClass} mt-1 min-h-20`} value={link} onChange={(event) => setLink(event.target.value)} placeholder="One link per line" />
