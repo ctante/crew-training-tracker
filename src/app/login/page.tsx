@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { LoginForm } from "./login-form";
-import { SESSION_COOKIE, safeNextPath, verifySessionToken } from "@/lib/session";
+import { HOME_PATH, SESSION_COOKIE, safeNextPath, verifySessionToken } from "@/lib/session";
 
 export const metadata = { title: "Sign in" };
 
@@ -11,7 +11,7 @@ export default async function LoginPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const jar = await cookies();
-  if (await verifySessionToken(jar.get(SESSION_COOKIE)?.value)) redirect("/");
+  if (await verifySessionToken(jar.get(SESSION_COOKIE)?.value)) redirect(HOME_PATH);
   const params = await searchParams;
   const nextValue = Array.isArray(params.next) ? params.next[0] : params.next;
 

@@ -48,7 +48,7 @@ import {
 import { addEmployee, dismissRosterCorrections, importEmployeeCsv, setEmployeeActive, updateEmployee } from "@/lib/employees";
 import { changeAccountPassword, matchUserLogin, resetAppUserPassword, resetUserPermissions, saveAppUser, saveRoleDefaults, type UserDraft } from "@/lib/users";
 import { prisma } from "@/lib/db";
-import { SESSION_COOKIE, createSessionToken, safeNextPath, sessionCookieOptions } from "@/lib/session";
+import { HOME_PATH, SESSION_COOKIE, createSessionToken, safeNextPath, sessionCookieOptions } from "@/lib/session";
 import { seedDatabase } from "@/lib/seed-run";
 
 function message(error: unknown) {
@@ -563,7 +563,7 @@ export async function signInAction(input: { login?: string; password: string; ne
     const opensAdmin = Boolean(
       permissions && (permissions.users || permissions.modules || permissions.roster_import || permissions.store_logins),
     );
-    redirect(!opensAdmin && nextPath.startsWith("/admin") ? "/" : nextPath);
+    redirect(!opensAdmin && nextPath.startsWith("/admin") ? HOME_PATH : nextPath);
   }
   const match = await matchLogin(input.password);
   if (!match) return { error: "That password does not match." };
@@ -574,7 +574,7 @@ export async function signInAction(input: { login?: string; password: string; ne
     ),
     sessionCookieOptions(),
   );
-  redirect(match.role === "user" && nextPath.startsWith("/admin") ? "/" : nextPath);
+  redirect(match.role === "user" && nextPath.startsWith("/admin") ? HOME_PATH : nextPath);
 }
 
 export async function saveUserAction(input: UserDraft) {
@@ -743,5 +743,5 @@ export async function resetSampleAction(formData: FormData) {
   }
   await seedDatabase(prisma);
   refreshAll();
-  redirect("/?reset=1");
+  redirect("/crew-training/board?reset=1");
 }

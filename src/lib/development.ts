@@ -575,6 +575,8 @@ export async function developmentCsv(filters: {
   staffIds?: string[] | null;
   includeEmpty?: boolean;
   statuses?: string[] | null;
+  activities?: string[] | null;
+  typeLabel?: string;
 }) {
   const data = await getDevelopment(filters);
   const singlePerson = filters.staffIds?.length === 1;
@@ -583,6 +585,7 @@ export async function developmentCsv(filters: {
     : [["Restaurant", "Person", "Position", "Activity", "Hours", "Comments", "Date", "Status"]];
   for (const store of data.sections) {
     for (const person of store.people) {
+      if (filters.activities && !filters.activities.includes(person.trainingNeeded)) continue;
       const hasWork = Boolean(person.hours || person.trainingNeeded || person.comments);
       const status = hasWork ? "Has Work" : "No Work";
       if (filters.statuses) {
@@ -598,7 +601,7 @@ export async function developmentCsv(filters: {
           : [store.number, person.name, person.position, person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", data.label, status],
       );
     }
-    if (store.notes && !singlePerson) rows.push(["Store note", store.number, "", store.notes, "", "", data.label, ""]);
+    if (store.notes && !singlePerson && !filters.activities) rows.push(["Store note", store.number, "", store.notes, "", "", data.label, ""]);
   }
   const span = data.selectedStores.length === 1 ? data.selectedStores[0] : data.selectedStores.length ? "selected-stores" : "no-stores";
   const restaurants = filters.none
@@ -613,7 +616,11 @@ export async function developmentCsv(filters: {
     csv: toCsv(rows),
     restaurants,
     filters: [
+      ...(filters.typeLabel ? [`Type: ${filters.typeLabel}`] : []),
       `Date: ${data.label}`,
+      filters.activities
+        ? `Activity: ${filters.activities.length === 0 ? "No Activities" : filters.activities.join(", ")}`
+        : "Activity: All Activities",
       `Person: ${data.personLabel}`,
       `Position: ${data.position || "All Positions"}`,
       filters.includeEmpty ? "Rows: Everyone" : "Rows: With Work",

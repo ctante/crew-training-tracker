@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { cx } from "@/lib/format";
-import { MAIN_NAV, type NavItem, type NavNode } from "@/lib/navigation";
+import { activeNavHref, MAIN_NAV, type NavItem, type NavNode } from "@/lib/navigation";
 
 export function SideNav({
   showAdmin = true,
@@ -21,7 +21,9 @@ export function SideNav({
 }) {
   const pathname = usePathname();
   const nodes = visibleNodes({ showAdmin, showReports, showDevelopment, showCrewTrainerTraining, showManagerTraining });
-  const activeGroup = nodes.find((node) => node.kind === "group" && node.items.some((item) => itemActive(pathname, item.href)))?.label ?? "";
+  const hrefs = nodes.flatMap((node) => (node.kind === "link" ? [node.href] : node.items.map((item) => item.href)));
+  const activeHref = activeNavHref(pathname, hrefs);
+  const activeGroup = nodes.find((node) => node.kind === "group" && node.items.some((item) => item.href === activeHref))?.label ?? "";
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const groups = nodes.filter((node) => node.kind === "group");
   function isOpen(label: string) {
@@ -40,7 +42,7 @@ export function SideNav({
       </div>
       {nodes.map((node) =>
         node.kind === "link" ? (
-          <NavLink key={node.href} href={node.href} label={node.label} active={itemActive(pathname, node.href)} />
+          <NavLink key={node.href} href={node.href} label={node.label} active={node.href === activeHref} />
         ) : (
           <section key={node.label}>
             <button
@@ -55,7 +57,7 @@ export function SideNav({
             {isOpen(node.label) ? (
               <div className="ml-3 space-y-1 border-l border-white/15 pl-2">
                 {node.items.map((item) => (
-                  <NavLink key={item.href} href={item.href} label={item.label} active={itemActive(pathname, item.href)} nested />
+                  <NavLink key={item.href} href={item.href} label={item.label} active={item.href === activeHref} nested />
                 ))}
               </div>
             ) : null}
@@ -124,12 +126,6 @@ function visibleNodes(flags: {
     if (node.gate === "managerTraining") return flags.showManagerTraining;
     return true;
   });
-}
-
-function itemActive(pathname: string, href: string) {
-  if (href === "/") return pathname === "/";
-  if (href === "/schedule") return pathname === "/schedule";
-  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 function NavLink({ href, label, active, nested = false }: { href: string; label: string; active: boolean; nested?: boolean }) {

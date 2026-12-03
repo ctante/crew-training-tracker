@@ -8,7 +8,7 @@ import { access } from "@/lib/access";
 import { groupByTrainerPosition } from "@/lib/constants";
 import { getSchedule } from "@/lib/data";
 import { formatMonth, formatShortDate, monthGrid, one, sessionWindow, shiftMonth, storeLabel, withParams } from "@/lib/format";
-import { scheduleShowsDevelopment, scheduleTypeOptions } from "@/lib/schedule";
+import { scheduleHasRows, scheduleTypeOptions } from "@/lib/schedule";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +39,6 @@ export async function ScheduleScreen({
   const query = one(params.q);
   const range = one(params.range) || "today";
   const who = await access();
-  const canDevelopment = scheduleShowsDevelopment(who);
   const typeOptions = scheduleTypeOptions(who);
   const requestedType = one(params.type) || "all";
   const type = lockedType ?? (typeOptions.some((option) => option.value === requestedType) ? requestedType : "all");
@@ -68,9 +67,9 @@ export async function ScheduleScreen({
     to: window.range === "custom" ? window.end : "",
   };
   const matchesType = (session: (typeof data.sessions)[number]) => {
+    if (!scheduleHasRows(type)) return false;
     if (type === "development") return session.kind === "development";
     if (type === "crew") return session.kind !== "development";
-    if (type === "campus" || type === "floor" || type === "app") return session.kind === type;
     return true;
   };
   const visibleSessions = data.sessions.filter(matchesType);
@@ -100,10 +99,8 @@ export async function ScheduleScreen({
             : lockedType === "development"
               ? "Development activities for the selected date."
               : store
-                ? `GM ${store.gmNames.join(", ") || "not listed"}. ${canDevelopment ? "This schedule lists crew training and development." : "This schedule lists crew training."}`
-                : canDevelopment
-                  ? "Every scheduled activity you can open: crew training and development."
-                  : "Every scheduled crew training activity."
+                ? `GM ${store.gmNames.join(", ") || "not listed"}. This schedule lists the training types you can open.`
+                : "This schedule lists the training types you can open."
         }
       />
       <div className="mb-4 max-w-xs">

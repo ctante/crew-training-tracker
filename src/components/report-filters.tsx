@@ -3,7 +3,11 @@
 import { useState, type ReactNode } from "react";
 
 type PersonChoice = { id: string; name: string; storeNumber: string };
-type ModuleChoice = { section: string; sectionTitle: string; sortOrder: number; name: string };
+type ModuleChoice = { section: string; sectionTitle: string; sortOrder: number; name: string; value?: string };
+
+function moduleValue(item: ModuleChoice) {
+  return item.value ?? String(item.sortOrder);
+}
 type WeekChoice = { value: string; label: string };
 
 const DATE_CHOICES = [
@@ -21,6 +25,8 @@ const DATE_CHOICES = [
 export function ReportFilters({
   report,
   reports,
+  trainingType,
+  trainingTypes,
   stores,
   selectedStores,
   entireOrg,
@@ -30,6 +36,7 @@ export function ReportFilters({
   selectedPeople,
   modules,
   selectedModules,
+  moduleParam,
   path,
   position,
   positions,
@@ -49,6 +56,8 @@ export function ReportFilters({
 }: {
   report: string;
   reports: { id: string; label: string }[];
+  trainingType: string;
+  trainingTypes: { value: string; label: string }[];
   stores: string[];
   selectedStores: string[];
   entireOrg: boolean;
@@ -57,7 +66,7 @@ export function ReportFilters({
   people: PersonChoice[];
   selectedPeople: string[] | null;
   modules: ModuleChoice[];
-  selectedModules: number[] | null;
+  selectedModules: string[] | null;
   path: string;
   position: string;
   positions: string[];
@@ -74,14 +83,17 @@ export function ReportFilters({
   showPath: boolean;
   showWeek: boolean;
   showRows: boolean;
+  moduleParam?: string;
 }) {
   const [kind, setKind] = useState(report);
+  const [typeValue, setTypeValue] = useState(trainingType);
+  const moduleField = moduleParam ?? "module";
   const [org, setOrg] = useState(entireOrg);
   const [pickedStores, setPickedStores] = useState<string[]>(entireOrg ? stores : selectedStores);
   const [peopleAll, setPeopleAll] = useState(selectedPeople === null);
   const [pickedPeople, setPickedPeople] = useState<string[]>(selectedPeople ?? people.map((person) => person.id));
   const [modulesAll, setModulesAll] = useState(selectedModules === null);
-  const [pickedModules, setPickedModules] = useState<number[]>(selectedModules ?? modules.map((item) => item.sortOrder));
+  const [pickedModules, setPickedModules] = useState<string[]>(selectedModules ?? modules.map(moduleValue));
   const [pathValue, setPathValue] = useState(path || "all");
   const [positionValue, setPositionValue] = useState(position || "all");
   const [rangeValue, setRangeValue] = useState(range || "all");
@@ -90,10 +102,12 @@ export function ReportFilters({
   const [pickedStatuses, setPickedStatuses] = useState<string[]>(selectedStatuses ?? statusOptions);
   const noRestaurants = !locked && !org && pickedStores.length === 0;
 
-  function submitReport(next: string) {
-    setKind(next);
+  function openReport(nextReport: string, nextType = typeValue) {
+    setKind(nextReport);
+    setTypeValue(nextType);
     const params = new URLSearchParams();
-    params.set("report", next);
+    params.set("type", nextType);
+    params.set("report", nextReport);
     if (!locked && org) params.set("org", "1");
     else if (!locked && pickedStores.length === 0) params.set("org", "0");
     else if (!locked) pickedStores.forEach((number) => params.append("store", number));
@@ -111,18 +125,39 @@ export function ReportFilters({
       {!peopleAll ? pickedPeople.map((id) => <input key={id} type="hidden" name="person" value={id} />) : null}
       {showModules && !modulesAll ? <input type="hidden" name="moduleFilter" value="1" /> : null}
       {showModules && !modulesAll
-        ? pickedModules.map((order) => <input key={order} type="hidden" name="module" value={String(order)} />)
+        ? pickedModules.map((value) => <input key={value} type="hidden" name={moduleField} value={value} />)
         : null}
       {!statusAll ? <input type="hidden" name="statusFilter" value="1" /> : null}
       {!statusAll ? pickedStatuses.map((status) => <input key={status} type="hidden" name="status" value={status} />) : null}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="text-sm font-semibold">
+          Type
+          <select
+            className="mt-1 block min-h-11 w-full rounded-2xl border border-line bg-white px-3"
+            name="type"
+            value={typeValue}
+            onChange={(event) => {
+              const next = event.target.value;
+              openReport(next === "development" ? "development" : kind === "development" ? "completion" : kind, next);
+            }}
+          >
+            {trainingTypes.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="text-sm font-semibold">
           Report
           <select
             className="mt-1 block min-h-11 w-full rounded-2xl border border-line bg-white px-3"
             name="report"
             value={kind}
-            onChange={(event) => submitReport(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value;
+              openReport(next, next === "development" ? "development" : typeValue === "development" ? "crew" : typeValue);
+            }}
           >
             {reports.map((item) => (
               <option key={item.id} value={item.id}>
@@ -294,14 +329,14 @@ export function ReportFilters({
         {showModules ? (
           <MultiDropdown
             label="Module"
-            summary={modulesAll ? "All Modules" : pickedModules.length === 0 ? "No Modules" : pickedModules.length === 1 ? modules.find((item) => item.sortOrder === pickedModules[0])?.name ?? "1 Module" : `${pickedModules.length} Modules`}
+            summary={modulesAll ? "All Modules" : pickedModules.length === 0 ? "No Modules" : pickedModules.length === 1 ? modules.find((item) => moduleValue(item) === pickedModules[0])?.name ?? "1 Module" : `${pickedModules.length} Modules`}
           >
             <div className="mb-2 flex gap-2">
               <SmallButton
                 label="Select All"
                 onClick={() => {
                   setModulesAll(true);
-                  setPickedModules(modules.map((item) => item.sortOrder));
+                  setPickedModules(modules.map(moduleValue));
                 }}
               />
               <SmallButton
@@ -312,30 +347,32 @@ export function ReportFilters({
                 }}
               />
             </div>
-            {["ORIENTATION", "FOUNDATION", "SERVICE", "PRODUCTION"].map((section) => {
+            {modules.length === 0 ? <p className="text-sm font-normal text-ink/60">No modules yet.</p> : null}
+            {[...new Set(["ORIENTATION", "FOUNDATION", "SERVICE", "PRODUCTION", ...modules.map((item) => item.section)])].map((section) => {
               const items = modules.filter((item) => item.section === section);
               if (items.length === 0) return null;
               return (
                 <div key={section} className="mt-2">
                   <p className="text-xs font-bold uppercase tracking-[0.12em] text-ink/50">{items[0]?.sectionTitle ?? section}</p>
-                  {items.map((item) => (
-                    <label key={item.sortOrder} className="flex min-h-10 items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        className="h-5 w-5 accent-brick"
-                        checked={modulesAll || pickedModules.includes(item.sortOrder)}
-                        disabled={modulesAll}
-                        onChange={(event) => {
-                          const next = event.target.checked
-                            ? [...pickedModules, item.sortOrder]
-                            : pickedModules.filter((order) => order !== item.sortOrder);
-                          setPickedModules(next);
-                          setModulesAll(next.length === modules.length);
-                        }}
-                      />
-                      {item.name}
-                    </label>
-                  ))}
+                  {items.map((item) => {
+                    const value = moduleValue(item);
+                    return (
+                      <label key={value} className="flex min-h-10 items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="h-5 w-5 accent-brick"
+                          checked={modulesAll || pickedModules.includes(value)}
+                          disabled={modulesAll}
+                          onChange={(event) => {
+                            const next = event.target.checked ? [...pickedModules, value] : pickedModules.filter((order) => order !== value);
+                            setPickedModules(next);
+                            setModulesAll(next.length === modules.length);
+                          }}
+                        />
+                        {item.name}
+                      </label>
+                    );
+                  })}
                 </div>
               );
             })}
