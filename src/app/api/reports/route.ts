@@ -51,6 +51,7 @@ export async function GET(request: Request) {
       statuses,
       activities: activityFilter ? many(url.searchParams.getAll("activity")) : null,
       typeLabel: "Manager Development",
+      span: "day",
     });
     const format = downloadFormat(url.searchParams.get("format"));
     if (format === "pdf") {

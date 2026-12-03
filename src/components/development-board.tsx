@@ -10,7 +10,7 @@ import {
 } from "@/app/actions";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { MAPPED_POSITIONS } from "@/lib/constants";
-import { DEVELOPMENT_ACTIVITY, HOUR_CHOICES, developmentHours, formatHourTotal, type DevelopmentStoreWeek } from "@/lib/development-hours";
+import { DEVELOPMENT_ACTIVITY, HOUR_CHOICES, developmentDayHeading, developmentHours, formatHourTotal, type DevelopmentPerson, type DevelopmentStoreWeek } from "@/lib/development-hours";
 
 type StoreChoice = { id: string; number: string };
 type RosterPerson = { id: string; name: string; storeId: string; storeNumber: string; position: string };
@@ -21,6 +21,7 @@ export function DevelopmentBoard({
   canManageRoster,
   tasks,
   week,
+  defaultDate,
   store,
   position,
   storeChoices,
@@ -35,6 +36,7 @@ export function DevelopmentBoard({
   canManageRoster: boolean;
   tasks: string[];
   week: string;
+  defaultDate?: string;
   store: string;
   position: string;
   storeChoices: StoreChoice[];
@@ -59,7 +61,37 @@ export function DevelopmentBoard({
     (person) => person.storeId === workStoreId && person.name.toLowerCase().includes(nameQueryKey),
   );
 
-  function hasWork(person: DevelopmentStoreWeek["people"][number]) {
+  function DayGroups({ people }: { people: DevelopmentPerson[] }) {
+  const days = new Map<string, DevelopmentPerson[]>();
+  for (const person of [...people].sort((left, right) => left.date.localeCompare(right.date) || left.name.localeCompare(right.name))) {
+    days.set(person.date, [...(days.get(person.date) ?? []), person]);
+  }
+  if (days.size === 0) return <p className="mt-4 text-sm text-ink/60">No work on the days in this week.</p>;
+  return (
+    <div className="mt-4 space-y-4">
+      {[...days.entries()].map(([iso, rows]) => (
+        <section key={iso}>
+          <h3 className="font-display text-2xl">{developmentDayHeading(iso)}</h3>
+          <ul className="mt-2 space-y-2">
+            {rows.map((person) => (
+              <li key={person.rowKey} className="rounded-2xl bg-sun/40 px-3 py-2">
+                <p className="font-semibold">
+                  {person.name}
+                  {person.position ? <span className="font-normal text-ink/70"> · {person.position}</span> : null}
+                </p>
+                <p className="text-sm text-ink/80">
+                  {[person.hours ? `${person.hours} hours` : "", person.trainingNeeded, person.comments].filter(Boolean).join(" · ")}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function hasWork(person: DevelopmentStoreWeek["people"][number]) {
     return Boolean(person.hours.trim() || person.trainingNeeded.trim() || person.comments.trim());
   }
 
@@ -98,7 +130,7 @@ export function DevelopmentBoard({
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <label className="text-sm font-semibold">
               Date
-              <input className={`${fieldClass} mt-1`} type="date" name="date" defaultValue={week} required />
+              <input className={`${fieldClass} mt-1`} type="date" name="date" defaultValue={defaultDate || week} required />
             </label>
             <label className="text-sm font-semibold">
               Store
@@ -238,7 +270,7 @@ export function DevelopmentBoard({
         ) : null}
         <div className="space-y-4">
           {visible.map((item) => {
-            const expanded = open[item.id] === true;
+            const expanded = open[item.id] !== false;
             return (
               <section key={item.id} className="rounded-3xl border border-line bg-card print:break-inside-avoid print:border-0">
                 <button
@@ -262,6 +294,9 @@ export function DevelopmentBoard({
                       <p className="mt-1 whitespace-pre-wrap text-ink/80">{item.notes || "None"}</p>
                     )}
                   </div>
+                  {!showAll && !showEveryone ? (
+                    <DayGroups people={item.people.filter(hasWork)} />
+                  ) : (
                   <div className="mt-4 overflow-x-auto">
                     <table className="w-full min-w-[48rem] border-collapse text-sm">
                       <thead>
@@ -435,6 +470,7 @@ export function DevelopmentBoard({
                     </table>
                     {item.people.length === 0 ? <p className="mt-3 text-sm text-ink/60">No one to show.</p> : null}
                   </div>
+                  )}
                 </div>
               </section>
             );

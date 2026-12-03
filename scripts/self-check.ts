@@ -10,7 +10,7 @@ import { addDays, daysBetween, formatLongDate, parseLooseDate, selectReportStore
 import { activeNavHref, navigationLabels } from "../src/lib/navigation";
 import { COMING_SOON_TITLE } from "../src/components/coming-soon";
 import { HELP_GUIDES } from "../src/lib/help";
-import { addDevelopmentPerson, addDevelopmentWork, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
+import { addDevelopmentPerson, addDevelopmentWork, convertHours, copyDevelopmentWeek, deactivateDevelopmentPerson, developmentDayHeading, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
 import { adminSections, allows, requirePermission } from "../src/lib/access";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, overridesFor, PERMISSIONS, roleDefaults } from "../src/lib/permissions";
 import { changeOwnerPassword } from "../src/lib/owner";
@@ -1293,14 +1293,41 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(wednesdayActivity.week.weekStart, due);
     assert.equal(wednesdayActivity.week.date, due);
     const onWednesday = await getDevelopment({ date: wednesday, store: "05207" });
+    assert.equal(onWednesday.weekStart, due);
+    assert.equal(onWednesday.label, dueWeekLabel(due));
+    assert.equal(onWednesday.previous, addDays(due, -7));
+    assert.equal(onWednesday.next, addDays(due, 7));
+    assert.equal(developmentDayHeading(wednesday).startsWith("Wednesday"), true);
     assert.equal(
       onWednesday.sections.some((section) => section.people.some((person) => person.comments === "Wednesday Activity")),
       true,
     );
-    const onMonday = await getDevelopment({ date: due, store: "05207" });
+    assert.equal(
+      onWednesday.sections.some((section) => section.people.some((person) => person.comments === "First Activity")),
+      true,
+    );
+    const sameWeek = await getDevelopment({ date: due, store: "05207" });
+    assert.equal(
+      sameWeek.sections.some((section) => section.people.some((person) => person.comments === "Wednesday Activity")),
+      true,
+    );
+    const onMonday = await getDevelopment({ date: due, store: "05207", span: "day" });
     assert.equal(
       onMonday.sections.some((section) => section.people.some((person) => person.comments === "Wednesday Activity")),
       false,
+    );
+    assert.equal(
+      onMonday.sections.some((section) => section.people.some((person) => person.comments === "First Activity")),
+      true,
+    );
+    await copyDevelopmentWeek(nextWeek(due), ["05207"]);
+    const copiedWednesday = await prisma.developmentEntry.findFirst({
+      where: { staffId: developmentPerson.id, comments: "Wednesday Activity", date: addDays(wednesday, 7) },
+    });
+    assert.ok(copiedWednesday);
+    assert.equal(
+      await prisma.developmentEntry.count({ where: { staffId: developmentPerson.id, comments: "Wednesday Activity", date: wednesday } }),
+      1,
     );
     const schedule = await getSchedule({ storeNumber: "05207", query: "Development Check" });
     const visibleCard = schedule.sessions.find(
