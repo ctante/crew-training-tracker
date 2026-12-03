@@ -4,6 +4,7 @@ import { AdminNav } from "@/components/admin-nav";
 import { CollapsibleSections } from "@/components/collapsible-sections";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { EmployeeNameField } from "@/components/employee-name-field";
+import { ChoiceMenu } from "@/components/choice-menu";
 import { PositionSelect } from "@/components/position-select";
 import { Flash, PageHeader, fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { access, isFullAdmin } from "@/lib/access";
@@ -72,40 +73,32 @@ export default async function EmployeesPage({
         }
       />
       <form action="/admin/employees" className="mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm font-semibold">
-          Store
-          <select className={`${fieldClass} mt-1`} name="store" defaultValue={storeFilter || "all"}>
-            <option value="all">All</option>
-            {stores.map((store) => (
-              <option key={store.id} value={store.number}>
-                {store.number}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm font-semibold">
-          Position
-          <select className={`${fieldClass} mt-1`} name="position" defaultValue={positionFilter || "all"}>
-            <option value="all">All</option>
-            {filterPositions.map((position) => (
-              <option key={position} value={position}>
-                {position}
-              </option>
-            ))}
-          </select>
-        </label>
+        <ChoiceMenu
+          label="Store"
+          name="store"
+          defaultValue={storeFilter || "all"}
+          options={[{ value: "all", label: "All" }, ...stores.map((store) => ({ value: store.number, label: store.number }))]}
+        />
+        <ChoiceMenu
+          label="Position"
+          name="position"
+          defaultValue={positionFilter || "all"}
+          options={[{ value: "all", label: "All" }, ...filterPositions.map((position) => ({ value: position, label: position }))]}
+        />
         <label className="text-sm font-semibold">
           Name
           <input className={`${fieldClass} mt-1`} name="q" defaultValue={one(params.q)} placeholder="Search" />
         </label>
-        <label className="text-sm font-semibold">
-          People
-          <select className={`${fieldClass} mt-1`} name="inactive" defaultValue={inactiveValue || "active"}>
-            <option value="active">Active</option>
-            <option value="1">Active and Inactive</option>
-            <option value="only">Only Inactive</option>
-          </select>
-        </label>
+        <ChoiceMenu
+          label="People"
+          name="inactive"
+          defaultValue={inactiveValue || "active"}
+          options={[
+            { value: "active", label: "Active" },
+            { value: "1", label: "Active and Inactive" },
+            { value: "only", label: "Only Inactive" },
+          ]}
+        />
         <button className={primaryButton} type="submit">
           Apply
         </button>
@@ -117,21 +110,15 @@ export default async function EmployeesPage({
         <input type="hidden" name="returnQ" value={one(params.q)} />
         {inactiveValue ? <input type="hidden" name="inactive" value={inactiveValue} /> : null}
         <div className="mt-3 flex flex-wrap items-end gap-3">
-          <label className="text-sm font-semibold">
-            Store
-            <select className={`${fieldClass} mt-1`} name="storeId" defaultValue={stores[0]?.id ?? ""} required>
-              {stores.map((store) => (
-                <option key={store.id} value={store.id}>
-                  {store.number}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ChoiceMenu
+            label="Store"
+            name="storeId"
+            required
+            defaultValue={stores[0]?.id ?? ""}
+            options={stores.map((store) => ({ value: store.id, label: store.number }))}
+          />
           <EmployeeNameField storeField="storeId" />
-          <label className="text-sm font-semibold">
-            Position
-            <PositionSelect name="position" positions={positions} required />
-          </label>
+          <PositionSelect name="position" positions={positions} required />
           <button className={primaryButton} type="submit">
             Save Employee
           </button>

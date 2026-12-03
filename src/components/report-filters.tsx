@@ -1,16 +1,8 @@
 "use client";
 
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { Disclosure } from "@/components/disclosure";
-
-type Menus = { openId: string | null; setOpenId: (id: string | null) => void };
-const MenusContext = createContext<Menus | null>(null);
-
-function MenuScope({ children }: { children: ReactNode }) {
-  const [openId, setOpenId] = useState<string | null>(null);
-  const value = useMemo(() => ({ openId, setOpenId }), [openId]);
-  return <MenusContext.Provider value={value}>{children}</MenusContext.Provider>;
-}
+import { useState, type ReactNode } from "react";
+import { MenuPanel } from "@/components/choice-menu";
+import { ChoiceMenu } from "@/components/choice-menu";
 
 type PersonChoice = { id: string; name: string; storeNumber: string };
 type ModuleChoice = { section: string; sectionTitle: string; sortOrder: number; name: string; value?: string };
@@ -125,7 +117,6 @@ export function ReportFilters({
   }
 
   return (
-    <MenuScope>
     <form action="/reports" className="rounded-3xl border border-line bg-card p-4">
       {noRestaurants ? <input type="hidden" name="org" value="0" /> : null}
       {!locked && org ? <input type="hidden" name="org" value="1" /> : null}
@@ -141,42 +132,20 @@ export function ReportFilters({
       {!statusAll ? <input type="hidden" name="statusFilter" value="1" /> : null}
       {!statusAll ? pickedStatuses.map((status) => <input key={status} type="hidden" name="status" value={status} />) : null}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="text-sm font-semibold">
-          Type
-          <select
-            className="mt-1 block min-h-11 w-full rounded-2xl border border-line bg-white px-3"
-            name="type"
-            value={typeValue}
-            onChange={(event) => {
-              const next = event.target.value;
-              openReport(next === "development" ? "development" : kind === "development" ? "completion" : kind, next);
-            }}
-          >
-            {trainingTypes.map((item) => (
-              <option key={item.value} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm font-semibold">
-          Report
-          <select
-            className="mt-1 block min-h-11 w-full rounded-2xl border border-line bg-white px-3"
-            name="report"
-            value={kind}
-            onChange={(event) => {
-              const next = event.target.value;
-              openReport(next, next === "development" ? "development" : typeValue === "development" ? "crew" : typeValue);
-            }}
-          >
-            {reports.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <ChoiceMenu
+          label="Type"
+          name="type"
+          value={typeValue}
+          options={trainingTypes}
+          onChange={(next) => openReport(next === "development" ? "development" : kind === "development" ? "completion" : kind, next)}
+        />
+        <ChoiceMenu
+          label="Report"
+          name="report"
+          value={kind}
+          options={reports.map((item) => ({ value: item.id, label: item.label }))}
+          onChange={(next) => openReport(next, next === "development" ? "development" : typeValue === "development" ? "crew" : typeValue)}
+        />
         {showWeek ? (
           <label className="text-sm font-semibold">
             Date
@@ -281,27 +250,26 @@ export function ReportFilters({
           ))}
         </MultiDropdown>
         {showPath ? (
-          <label className="text-sm font-semibold">
-            Path
-            <select className="mt-1 block min-h-11 w-full rounded-2xl border border-line bg-white px-3" name="path" value={pathValue} onChange={(event) => setPathValue(event.target.value)}>
-              <option value="all">All Paths</option>
-              <option value="SERVICE">Service</option>
-              <option value="PRODUCTION">Production</option>
-              <option value="none">Needs a Path</option>
-            </select>
-          </label>
+          <ChoiceMenu
+            label="Path"
+            name="path"
+            value={pathValue}
+            onChange={setPathValue}
+            options={[
+              { value: "all", label: "All Paths" },
+              { value: "SERVICE", label: "Service" },
+              { value: "PRODUCTION", label: "Production" },
+              { value: "none", label: "Needs a Path" },
+            ]}
+          />
         ) : null}
-        <label className="text-sm font-semibold">
-          Position
-          <select className="mt-1 block min-h-11 w-full rounded-2xl border border-line bg-white px-3" name="position" value={positionValue} onChange={(event) => setPositionValue(event.target.value)}>
-            <option value="all">All Positions</option>
-            {positions.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
+        <ChoiceMenu
+          label="Position"
+          name="position"
+          value={positionValue}
+          onChange={setPositionValue}
+          options={[{ value: "all", label: "All Positions" }, ...positions.map((item) => ({ value: item, label: item }))]}
+        />
         <MultiDropdown
           label="Status"
           summary={namedSelection(statusAll, "All Statuses", "No Statuses", pickedStatuses)}
@@ -394,25 +362,25 @@ export function ReportFilters({
           </MultiDropdown>
         ) : null}
         {showDates ? (
-          <label className="text-sm font-semibold">
-            Dates
-            <select className="mt-1 block min-h-11 w-full rounded-2xl border border-line bg-white px-3" name="range" value={rangeValue} onChange={(event) => setRangeValue(event.target.value)}>
-              {DATE_CHOICES.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <ChoiceMenu
+            label="Dates"
+            name="range"
+            value={rangeValue}
+            onChange={setRangeValue}
+            options={DATE_CHOICES.map(([value, label]) => ({ value, label }))}
+          />
         ) : null}
         {showRows ? (
-          <label className="text-sm font-semibold">
-            Rows
-            <select className="mt-1 block min-h-11 w-full rounded-2xl border border-line bg-white px-3" name="rows" value={rowValue} onChange={(event) => setRowValue(event.target.value)}>
-              <option value="work">With Work</option>
-              <option value="all">Everyone</option>
-            </select>
-          </label>
+          <ChoiceMenu
+            label="Rows"
+            name="rows"
+            value={rowValue}
+            onChange={setRowValue}
+            options={[
+              { value: "work", label: "With Work" },
+              { value: "all", label: "Everyone" },
+            ]}
+          />
         ) : null}
       </div>
       {showDates && rangeValue === "custom" ? (
@@ -431,7 +399,6 @@ export function ReportFilters({
         Apply
       </button>
     </form>
-    </MenuScope>
   );
 }
 
@@ -453,58 +420,10 @@ function groupPeople(people: PersonChoice[]) {
 }
 
 function MultiDropdown({ label, summary, children }: { label: string; summary: string; children: ReactNode }) {
-  const id = useId();
-  const menus = useContext(MenusContext);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const open = menus?.openId === id;
-  const setOpen = (next: boolean) => menus?.setOpenId(next ? id : menus.openId === id ? null : menus.openId);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node) || !rootRef.current?.contains(target)) menus?.setOpenId(null);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") menus?.setOpenId(null);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open, menus]);
-
   return (
-    <div ref={rootRef} className="relative text-sm font-semibold" data-dropdown={label}>
-      <span id={`${id}-label`}>{label}</span>
-      <button
-        type="button"
-        className="mt-1 flex min-h-11 w-full items-center justify-between rounded-2xl border border-line bg-white px-3 text-left font-normal"
-        aria-expanded={open}
-        aria-labelledby={`${id}-label`}
-        onClick={() => setOpen(!open)}
-      >
-        <Disclosure open={open} className="min-w-0 flex-1">
-          <span className="truncate">{summary}</span>
-        </Disclosure>
-      </button>
-      {open ? (
-        <div
-          className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-2xl border border-line bg-card p-3 shadow-lg"
-          data-dropdown-panel={label}
-          onClick={(event) => {
-            const target = event.target;
-            if (!(target instanceof Element) || !target.closest("input, label, button")) return;
-            event.stopPropagation();
-            queueMicrotask(() => setOpen(false));
-          }}
-        >
-          {children}
-        </div>
-      ) : null}
-    </div>
+    <MenuPanel label={label} summary={summary}>
+      {children}
+    </MenuPanel>
   );
 }
 
