@@ -37,6 +37,7 @@ const ACTIONS: Record<string, ((page: Page) => Promise<void>)[]> = {
       }
       await page.waitForURL(/\/login/, { waitUntil: "commit" });
     },
+    async () => undefined,
   ],
   MANAGER: [
     async (page) => {
@@ -65,6 +66,7 @@ const ACTIONS: Record<string, ((page: Page) => Promise<void>)[]> = {
       if (await day.count()) await day.click();
     },
     async () => undefined,
+    async () => undefined,
   ],
   SUPERVISOR: [
     async (page) => {
@@ -92,6 +94,7 @@ const ACTIONS: Record<string, ((page: Page) => Promise<void>)[]> = {
       const link = page.getByRole("link", { name: /Alex Rivera/ }).first();
       if (await link.count()) await link.click();
     },
+    async () => undefined,
   ],
   ADMIN: [
     async (page) => {
@@ -112,6 +115,9 @@ const ACTIONS: Record<string, ((page: Page) => Promise<void>)[]> = {
     },
     async (page) => {
       await page.goto(`${BASE}/admin/modules`);
+    },
+    async (page) => {
+      await page.goto(`${BASE}/admin/permissions`);
     },
   ],
 };

@@ -1,8 +1,10 @@
 export type NavItem = { href: string; label: string };
 
+export type NavGate = "admin" | "reports" | "development" | "crewTrainerTraining" | "managerTraining";
+
 export type NavNode =
-  | { kind: "link"; label: string; href: string; gate?: "admin" | "reports" | "development" }
-  | { kind: "group"; label: string; gate?: "admin" | "reports" | "development"; items: NavItem[] };
+  | { kind: "link"; label: string; href: string; gate?: NavGate }
+  | { kind: "group"; label: string; gate?: NavGate; items: NavItem[] };
 
 export const MAIN_NAV: NavNode[] = [
   { kind: "link", label: "Schedule", href: "/schedule" },
@@ -19,6 +21,7 @@ export const MAIN_NAV: NavNode[] = [
   {
     kind: "group",
     label: "Crew Trainer Training",
+    gate: "crewTrainerTraining",
     items: [
       { href: "/crew-trainer-training", label: "Board" },
       { href: "/crew-trainer-training/schedule", label: "Schedule" },
@@ -29,6 +32,7 @@ export const MAIN_NAV: NavNode[] = [
   {
     kind: "group",
     label: "Manager Training",
+    gate: "managerTraining",
     items: [
       { href: "/manager-training", label: "Board" },
       { href: "/manager-training/schedule", label: "Schedule" },
@@ -50,11 +54,21 @@ export const MAIN_NAV: NavNode[] = [
   { kind: "link", label: "Admin", href: "/admin", gate: "admin" },
 ];
 
-export function navigationLabels(flags: { admin?: boolean; reports?: boolean; development?: boolean } = { admin: true, reports: true, development: true }) {
+export function navigationLabels(
+  flags: {
+    admin?: boolean;
+    reports?: boolean;
+    development?: boolean;
+    crewTrainerTraining?: boolean;
+    managerTraining?: boolean;
+  } = { admin: true, reports: true, development: true, crewTrainerTraining: true, managerTraining: true },
+) {
   return MAIN_NAV.filter((node) => {
     if (node.gate === "admin") return flags.admin !== false;
     if (node.gate === "reports") return flags.reports !== false;
     if (node.gate === "development") return flags.development !== false;
+    if (node.gate === "crewTrainerTraining") return flags.crewTrainerTraining !== false;
+    if (node.gate === "managerTraining") return flags.managerTraining !== false;
     return true;
   }).map((node) =>
     node.kind === "link" ? { label: node.label, items: [] as string[] } : { label: node.label, items: node.items.map((item) => item.label) },

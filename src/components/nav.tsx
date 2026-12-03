@@ -10,13 +10,17 @@ export function SideNav({
   showAdmin = true,
   showReports = true,
   showDevelopment = true,
+  showCrewTrainerTraining = false,
+  showManagerTraining = false,
 }: {
   showAdmin?: boolean;
   showReports?: boolean;
   showDevelopment?: boolean;
+  showCrewTrainerTraining?: boolean;
+  showManagerTraining?: boolean;
 }) {
   const pathname = usePathname();
-  const nodes = visibleNodes(showAdmin, showReports, showDevelopment);
+  const nodes = visibleNodes({ showAdmin, showReports, showDevelopment, showCrewTrainerTraining, showManagerTraining });
   const activeGroup = nodes.find((node) => node.kind === "group" && node.items.some((item) => itemActive(pathname, item.href)))?.label ?? "";
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const groups = nodes.filter((node) => node.kind === "group");
@@ -66,10 +70,14 @@ export function TabNav({
   showAdmin = true,
   showReports = true,
   showDevelopment = true,
+  showCrewTrainerTraining = false,
+  showManagerTraining = false,
 }: {
   showAdmin?: boolean;
   showReports?: boolean;
   showDevelopment?: boolean;
+  showCrewTrainerTraining?: boolean;
+  showManagerTraining?: boolean;
 }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -80,7 +88,13 @@ export function TabNav({
     <div className="print:hidden lg:hidden">
       {menuOpen ? (
         <div className="fixed inset-x-0 bottom-16 z-30 max-h-[70vh] overflow-y-auto border-t border-white/10 bg-bark text-white shadow-xl">
-          <SideNav showAdmin={showAdmin} showReports={showReports} showDevelopment={showDevelopment} />
+          <SideNav
+            showAdmin={showAdmin}
+            showReports={showReports}
+            showDevelopment={showDevelopment}
+            showCrewTrainerTraining={showCrewTrainerTraining}
+            showManagerTraining={showManagerTraining}
+          />
         </div>
       ) : null}
       <button
@@ -95,11 +109,19 @@ export function TabNav({
   );
 }
 
-function visibleNodes(showAdmin: boolean, showReports: boolean, showDevelopment: boolean): NavNode[] {
+function visibleNodes(flags: {
+  showAdmin: boolean;
+  showReports: boolean;
+  showDevelopment: boolean;
+  showCrewTrainerTraining: boolean;
+  showManagerTraining: boolean;
+}): NavNode[] {
   return MAIN_NAV.filter((node) => {
-    if (node.gate === "admin") return showAdmin;
-    if (node.gate === "reports") return showReports;
-    if (node.gate === "development") return showDevelopment;
+    if (node.gate === "admin") return flags.showAdmin;
+    if (node.gate === "reports") return flags.showReports;
+    if (node.gate === "development") return flags.showDevelopment;
+    if (node.gate === "crewTrainerTraining") return flags.showCrewTrainerTraining;
+    if (node.gate === "managerTraining") return flags.showManagerTraining;
     return true;
   });
 }
