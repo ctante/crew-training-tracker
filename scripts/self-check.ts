@@ -7,7 +7,7 @@ import { getReports, reportCsv, reportPdf } from "../src/lib/reports";
 import { chooseDisplayName, employeeOnRosterList, isPlaceholderName, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, rosterNamesLikelySame, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { addDays, daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
-import { navigationLabels } from "../src/lib/navigation";
+import { activeNavHref, navigationLabels } from "../src/lib/navigation";
 import { COMING_SOON_TITLE } from "../src/components/coming-soon";
 import { HELP_GUIDES } from "../src/lib/help";
 import { addDevelopmentPerson, addDevelopmentWork, convertHours, deactivateDevelopmentPerson, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
@@ -16,7 +16,8 @@ import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, override
 import { changeOwnerPassword } from "../src/lib/owner";
 import { matchUserLogin, resetAppUserPassword, saveAppUser } from "../src/lib/users";
 import { loadModuleSeeds } from "../src/lib/module-csv";
-import { developmentScheduleHref, scheduleTypeOptions } from "../src/lib/schedule";
+import { developmentScheduleHref, reportTypeOptions, scheduleTypeOptions } from "../src/lib/schedule";
+import { HOME_PATH, safeNextPath } from "../src/lib/session";
 import { renderReportPdf } from "../src/lib/pdf-report";
 import { inferPathChoice, summarize, trainingPaths } from "../src/lib/progress";
 import { parseDevelopmentReport } from "../src/lib/roster/parse";
@@ -28,6 +29,32 @@ async function main() {
     ["Schedule", "Crew Training", "Crew Trainer Training", "Manager Training", "Manager Development", "Reports", "Help", "Admin"],
   );
   assert.deepEqual(navigationLabels().find((item) => item.label === "Crew Training")?.items, ["Board", "Schedule", "Trainees", "Path"]);
+  assert.equal(HOME_PATH, "/schedule");
+  assert.equal(safeNextPath(undefined), "/schedule");
+  assert.equal(safeNextPath("/"), "/schedule");
+  assert.equal(safeNextPath("/trainees"), "/trainees");
+  const navHrefs = [
+    "/schedule",
+    "/crew-training/board",
+    "/crew-training/schedule",
+    "/trainees",
+    "/crew-trainer-training",
+    "/crew-trainer-training/trainees",
+    "/manager-training",
+    "/manager-training/schedule",
+    "/manager-development/schedule",
+    "/development",
+    "/reports",
+    "/help",
+    "/admin",
+  ];
+  assert.equal(activeNavHref("/crew-trainer-training/trainees", navHrefs), "/crew-trainer-training/trainees");
+  assert.equal(activeNavHref("/crew-trainer-training", navHrefs), "/crew-trainer-training");
+  assert.equal(activeNavHref("/manager-training/path", [...navHrefs, "/manager-training/path"]), "/manager-training/path");
+  assert.equal(activeNavHref("/trainees/person-1", navHrefs), "/trainees");
+  assert.equal(activeNavHref("/crew-training/board", navHrefs), "/crew-training/board");
+  assert.equal(activeNavHref("/schedule", navHrefs), "/schedule");
+  assert.equal(activeNavHref("/admin/users", navHrefs), "/admin");
   assert.deepEqual(navigationLabels().find((item) => item.label === "Manager Development")?.items, ["Schedule", "Development"]);
   assert.deepEqual(navigationLabels({ development: false }).map((item) => item.label).includes("Manager Development"), false);
   assert.equal(
@@ -1161,13 +1188,26 @@ Zed Unqualified,05207,Shift Manager,No
   };
   assert.deepEqual(
     scheduleTypeOptions(scheduleUser).map((option) => option.value),
-    ["all", "crew", "campus", "floor", "app"],
+    ["all", "crew"],
   );
   assert.deepEqual(
     scheduleTypeOptions(scheduleManager).map((option) => option.value),
-    ["all", "crew", "development", "campus", "floor", "app"],
+    ["all", "crew", "development"],
+  );
+  assert.deepEqual(
+    scheduleTypeOptions({ role: "admin", permissions: roleDefaults("ADMIN") }).map((option) => option.label),
+    ["All", "Crew Training", "Crew Trainer Training", "Manager Training", "Manager Development"],
+  );
+  assert.deepEqual(
+    reportTypeOptions(scheduleUser).map((option) => option.value),
+    ["crew"],
+  );
+  assert.deepEqual(
+    reportTypeOptions({ role: "admin", permissions: roleDefaults("ADMIN") }).map((option) => option.value),
+    ["crew", "crew-trainer", "manager-training", "development"],
   );
   assert.equal(scheduleTypeOptions(scheduleUser).some((option) => option.value === "development"), false);
+  assert.equal(scheduleTypeOptions(scheduleUser).some((option) => option.value === "campus"), false);
   assert.equal(developmentScheduleHref({ date: "2026-12-02", storeNumber: "05207", name: "Ada Lane" }, false), undefined);
   assert.equal(
     developmentScheduleHref({ date: "2026-12-02", storeNumber: "05207", name: "Ada Lane" }, true),

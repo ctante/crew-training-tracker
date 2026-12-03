@@ -12,7 +12,7 @@ export const MAIN_NAV: NavNode[] = [
     kind: "group",
     label: "Crew Training",
     items: [
-      { href: "/", label: "Board" },
+      { href: "/crew-training/board", label: "Board" },
       { href: "/crew-training/schedule", label: "Schedule" },
       { href: "/trainees", label: "Trainees" },
       { href: "/path", label: "Path" },
@@ -73,4 +73,13 @@ export function navigationLabels(
   }).map((node) =>
     node.kind === "link" ? { label: node.label, items: [] as string[] } : { label: node.label, items: node.items.map((item) => item.label) },
   );
+}
+
+export function activeNavHref(pathname: string, hrefs: string[]) {
+  const matches = hrefs.filter((href) => {
+    if (href === "/") return pathname === "/";
+    return pathname === href || pathname.startsWith(`${href}/`);
+  });
+  matches.sort((left, right) => right.length - left.length);
+  return matches[0] ?? "";
 }

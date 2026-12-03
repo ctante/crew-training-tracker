@@ -7,7 +7,8 @@ import { access, allows } from "@/lib/access";
 import { parseCsv } from "@/lib/csv";
 import { developmentCsv, getDevelopment } from "@/lib/development";
 import { many, one, storeLabel } from "@/lib/format";
-import { REPORTS, getReports, reportCsv, reportHeading, statusOptions, type ReportKind } from "@/lib/reports";
+import { emptyTrainingExport, REPORTS, getReports, reportCsv, reportHeading, statusOptions, type ReportKind } from "@/lib/reports";
+import { reportTypeOptions, trainingAreaLabel, type TrainingArea } from "@/lib/schedule";
 
 export const dynamic = "force-dynamic";
 
@@ -30,10 +31,24 @@ export default async function ReportsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const canDevelopment = allows(await access(), "view_development");
+  const who = await access();
+  const canDevelopment = allows(who, "view_development");
+  const typeOptions = reportTypeOptions(who);
   const requestedKind = one(params.report);
+  const requestedType = one(params.type);
+  const trainingType = (
+    typeOptions.some((item) => item.value === requestedType)
+      ? requestedType
+      : requestedKind === "development" && canDevelopment
+        ? "development"
+        : "crew"
+  ) as TrainingArea;
   const report = (
-    REPORTS.includes(requestedKind as ReportKind) && (requestedKind !== "development" || canDevelopment) ? requestedKind : "completion"
+    trainingType === "development"
+      ? "development"
+      : REPORTS.includes(requestedKind as ReportKind) && requestedKind !== "development"
+        ? requestedKind
+        : "completion"
   ) as ReportKind;
   const requested = many(params.store);
   const none = one(params.org) === "0";
@@ -50,8 +65,58 @@ export default async function ReportsPage({
   const statusFilter = one(params.statusFilter) === "1";
   const statuses = statusFilter ? many(params.status) : null;
   const reports = REPORTS.filter((id) => id !== "development" || canDevelopment).map((id) => ({ id, label: LABELS[id] }));
+  const typeLabel = trainingAreaLabel(trainingType);
 
-  if (report === "development") {
+  if (trainingType === "crew-trainer" || trainingType === "manager-training") {
+    const file = emptyTrainingExport(typeLabel, LABELS[report]);
+    return (
+      <ReportScreen
+        title={LABELS[report]}
+        description={`${typeLabel} has no modules yet.`}
+        heading={{ title: LABELS[report], restaurants: file.restaurants, filters: file.filters }}
+        headers={file.headers}
+        rows={file.rows}
+        download={downloadQuery({ report, type: trainingType, entire: false, none: true, stores: [] })}
+        filters={
+          <ReportFilters
+            report={report}
+            reports={reports}
+            trainingType={trainingType}
+            trainingTypes={typeOptions}
+            stores={[]}
+            selectedStores={[]}
+            entireOrg={false}
+            locked
+            restaurantLabel="Your Restaurants"
+            people={[]}
+            selectedPeople={null}
+            modules={[]}
+            selectedModules={null}
+            path=""
+            position=""
+            positions={[]}
+            range="all"
+            from=""
+            to=""
+            week=""
+            weeks={[]}
+            rows="work"
+            statusOptions={statusOptions(report, false)}
+            selectedStatuses={null}
+            showDates={false}
+            showModules
+            showPath={false}
+            showWeek={false}
+            showRows={false}
+          />
+        }
+      />
+    );
+  }
+
+  if (trainingType === "development") {
+    const activityFilter = one(params.activityFilter) === "1";
+    const activities = activityFilter ? many(params.activity) : null;
     const data = await getDevelopment({
       date: one(params.date) || one(params.week),
       storeNumbers: entire ? undefined : requested,
@@ -67,6 +132,8 @@ export default async function ReportsPage({
       staffIds: personIds,
       includeEmpty: one(params.rows) === "all",
       statuses,
+      activities,
+      typeLabel,
     });
     const parsed = parseCsv(file.csv);
     const weeks = [{ value: data.date, label: data.label }];
@@ -79,6 +146,7 @@ export default async function ReportsPage({
         rows={parsed.slice(1)}
         download={downloadQuery({
           report,
+          type: trainingType,
           entire,
           none: data.selectedStores.length === 0,
           stores: data.selectedStores,
@@ -87,11 +155,14 @@ export default async function ReportsPage({
           personIds,
           rows: one(params.rows) === "all" ? "all" : "",
           statuses,
+          activities,
         })}
         filters={
           <ReportFilters
             report={report}
             reports={reports}
+            trainingType={trainingType}
+            trainingTypes={typeOptions}
             stores={data.stores}
             selectedStores={data.selectedStores}
             entireOrg={entire && data.selectedStores.length === data.stores.length}
@@ -99,8 +170,15 @@ export default async function ReportsPage({
             restaurantLabel={data.canChooseStores ? "All Restaurants" : storeLabel(data.selectedStores[0] ?? "")}
             people={data.peopleChoices}
             selectedPeople={personIds}
-            modules={[]}
-            selectedModules={null}
+            modules={data.tasks.map((label, index) => ({
+              section: "DEVELOPMENT",
+              sectionTitle: "Activities",
+              sortOrder: index + 1,
+              name: label,
+              value: label,
+            }))}
+            selectedModules={activities}
+            moduleParam="activity"
             path=""
             position={data.position}
             positions={data.positionOptions}
@@ -113,7 +191,7 @@ export default async function ReportsPage({
             statusOptions={statusOptions("development", (personIds?.length ?? 0) === 1)}
             selectedStatuses={statuses}
             showDates={false}
-            showModules={false}
+            showModules
             showPath={false}
             showWeek
             showRows
@@ -139,7 +217,7 @@ export default async function ReportsPage({
   });
   const file = reportCsv(report, data);
   const parsed = parseCsv(file.csv);
-  const heading = reportHeading(report, data);
+  const heading = reportHeading(report, data, typeLabel);
   const dated = report === "overdue" || report === "trainers" || report === "time";
   return (
     <ReportScreen
@@ -148,8 +226,9 @@ export default async function ReportsPage({
       heading={heading}
       headers={parsed[0] ?? []}
       rows={parsed.slice(1)}
-      download={downloadQuery({
+        download={downloadQuery({
         report,
+        type: trainingType,
         entire: data.entireOrg,
         none: data.selected.length === 0,
         stores: data.selected,
@@ -163,9 +242,11 @@ export default async function ReportsPage({
         statuses: data.statuses,
       })}
       filters={
-        <ReportFilters
+          <ReportFilters
           report={report}
           reports={reports}
+          trainingType={trainingType}
+          trainingTypes={typeOptions}
           stores={data.stores}
           selectedStores={data.selected}
           entireOrg={data.entireOrg}
@@ -174,7 +255,7 @@ export default async function ReportsPage({
           people={data.peopleChoices}
           selectedPeople={data.personIds}
           modules={data.moduleChoices}
-          selectedModules={data.moduleSortOrders}
+          selectedModules={data.moduleSortOrders?.map(String) ?? null}
           path={data.path}
           position={data.position}
           positions={data.positionChoices}
@@ -289,6 +370,7 @@ function description(report: ReportKind) {
 
 function downloadQuery(input: {
   report: string;
+  type: string;
   entire: boolean;
   none: boolean;
   stores: string[];
@@ -303,9 +385,11 @@ function downloadQuery(input: {
   moduleSortOrders?: number[] | null;
   rows?: string;
   statuses?: string[] | null;
+  activities?: string[] | null;
 }) {
   const csv = new URLSearchParams();
   csv.set("report", input.report);
+  csv.set("type", input.type);
   if (input.entire) csv.set("org", "1");
   else if (input.none || input.stores.length === 0) csv.set("org", "0");
   else input.stores.forEach((number) => csv.append("store", number));
@@ -330,6 +414,10 @@ function downloadQuery(input: {
   if (input.statuses) {
     csv.set("statusFilter", "1");
     input.statuses.forEach((status) => csv.append("status", status));
+  }
+  if (input.activities) {
+    csv.set("activityFilter", "1");
+    input.activities.forEach((activity) => csv.append("activity", activity));
   }
   return csv.toString();
 }
