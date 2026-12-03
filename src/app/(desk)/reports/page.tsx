@@ -5,8 +5,8 @@ import { PrintButton } from "@/components/print-button";
 import { PageHeader } from "@/components/ui";
 import { access, allows } from "@/lib/access";
 import { parseCsv } from "@/lib/csv";
-import { developmentCsv, getDevelopment, mondayOf, weekChoices } from "@/lib/development";
-import { many, one, storeLabel, todayIso } from "@/lib/format";
+import { developmentCsv, getDevelopment } from "@/lib/development";
+import { many, one, storeLabel } from "@/lib/format";
 import { REPORTS, getReports, reportCsv, reportHeading, statusOptions, type ReportKind } from "@/lib/reports";
 
 export const dynamic = "force-dynamic";
@@ -53,14 +53,14 @@ export default async function ReportsPage({
 
   if (report === "development") {
     const data = await getDevelopment({
-      week: one(params.week),
+      date: one(params.date) || one(params.week),
       storeNumbers: entire ? undefined : requested,
       none,
       position: one(params.position),
       staffIds: personIds,
     });
     const file = await developmentCsv({
-      week: data.weekStart,
+      date: data.date,
       storeNumbers: entire ? undefined : data.selectedStores,
       none: data.selectedStores.length === 0,
       position: data.position,
@@ -69,12 +69,11 @@ export default async function ReportsPage({
       statuses,
     });
     const parsed = parseCsv(file.csv);
-    const weeks = weekChoices(mondayOf(todayIso()), 1, 4);
-    if (!weeks.some((item) => item.value === data.weekStart)) weeks.unshift({ value: data.weekStart, label: data.label });
+    const weeks = [{ value: data.date, label: data.label }];
     return (
       <ReportScreen
         title={LABELS.development}
-        description="Development hours and activities for the due week. Each activity is its own row. The table, CSV, PDF, and print use the same rows."
+        description="Development hours and activities for the selected date. Each activity is its own row. The table, CSV, PDF, and print use the same rows."
         heading={{ title: "Development", restaurants: file.restaurants, filters: file.filters }}
         headers={parsed[0] ?? []}
         rows={parsed.slice(1)}
@@ -83,7 +82,7 @@ export default async function ReportsPage({
           entire,
           none: data.selectedStores.length === 0,
           stores: data.selectedStores,
-          week: data.weekStart,
+          date: data.date,
           position: data.position,
           personIds,
           rows: one(params.rows) === "all" ? "all" : "",
@@ -108,7 +107,7 @@ export default async function ReportsPage({
             range="all"
             from=""
             to=""
-            week={data.weekStart}
+            week={data.date}
             weeks={weeks}
             rows={one(params.rows) === "all" ? "all" : "work"}
             statusOptions={statusOptions("development", (personIds?.length ?? 0) === 1)}
@@ -294,6 +293,7 @@ function downloadQuery(input: {
   none: boolean;
   stores: string[];
   week?: string;
+  date?: string;
   range?: string;
   from?: string;
   to?: string;
@@ -309,7 +309,8 @@ function downloadQuery(input: {
   if (input.entire) csv.set("org", "1");
   else if (input.none || input.stores.length === 0) csv.set("org", "0");
   else input.stores.forEach((number) => csv.append("store", number));
-  if (input.week) csv.set("week", input.week);
+  if (input.date) csv.set("date", input.date);
+  else if (input.week) csv.set("date", input.week);
   if (input.range && input.range !== "all") csv.set("range", input.range);
   if (input.range === "custom" && input.from && input.to) {
     csv.set("from", input.from);

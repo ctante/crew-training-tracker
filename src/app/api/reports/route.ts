@@ -30,7 +30,7 @@ export async function GET(request: Request) {
       return Response.json({ error: "Not allowed." }, { status: 403 });
     }
     const file = await developmentCsv({
-      week: url.searchParams.get("week") ?? undefined,
+      date: url.searchParams.get("date") ?? url.searchParams.get("week") ?? undefined,
       storeNumbers: entireOrg ? undefined : many(stores),
       none,
       position: url.searchParams.get("position") ?? undefined,

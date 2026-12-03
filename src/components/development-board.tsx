@@ -97,20 +97,13 @@ export function DevelopmentBoard({
       {addingWork && canEdit ? (
         <form action={addDevelopmentWorkAction} className="mb-4 rounded-3xl border border-line bg-card p-4 print:hidden">
           <h2 className="font-display text-2xl">Add Work</h2>
-          <p className="mt-1 text-sm text-ink/70">Records hours, a development activity, or a comment for someone already on the roster. A person can have more than one activity in the same Due Week.</p>
-          <input type="hidden" name="week" value={week} />
+          <p className="mt-1 text-sm text-ink/70">Records hours, a development activity, or a comment for someone already on the roster. A person can have more than one activity on the same date.</p>
           <input type="hidden" name="returnStore" value={store} />
           <input type="hidden" name="returnPosition" value={position} />
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <label className="text-sm font-semibold">
-              Due Week
-              <select className={`${fieldClass} mt-1`} name="dueWeek" defaultValue={nextWeek(currentWeek)}>
-                {weekChoices.map((choice) => (
-                  <option key={choice.value} value={choice.value}>
-                    {choice.label}
-                  </option>
-                ))}
-              </select>
+              Date
+              <input className={`${fieldClass} mt-1`} type="date" name="date" defaultValue={week} required />
             </label>
             <label className="text-sm font-semibold">
               Store
@@ -206,7 +199,7 @@ export function DevelopmentBoard({
         </form>
       ) : null}
       <form action={saveDevelopmentAction}>
-        <input type="hidden" name="week" value={week} />
+        <input type="hidden" name="date" value={week} />
         <input type="hidden" name="store" value={store} />
         <input type="hidden" name="position" value={position} />
         <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
@@ -279,7 +272,7 @@ export function DevelopmentBoard({
                       <thead>
                         <tr className="border-b border-line text-left">
                           <th className="py-2 pr-3 font-semibold">Employee</th>
-                          <th className="py-2 pr-3 font-semibold">Due Week</th>
+                          <th className="py-2 pr-3 font-semibold">Date</th>
                           <th className="py-2 pr-3 font-semibold">Position</th>
                           <th className="py-2 pr-3 font-semibold">Training Hours Needed</th>
                           <th className="py-2 pr-3 font-semibold">
@@ -308,7 +301,7 @@ export function DevelopmentBoard({
                                 {managePeople && firstForPerson ? (
                                   <div className="print:hidden">
                                     <input type="hidden" name="id" value={person.id} form={editForm} />
-                                    <input type="hidden" name="week" value={week} form={editForm} />
+                                    <input type="hidden" name="date" value={week} form={editForm} />
                                     <input type="hidden" name="returnStore" value={store} form={editForm} />
                                     <input type="hidden" name="returnPosition" value={position} form={editForm} />
                                     <input
@@ -343,7 +336,15 @@ export function DevelopmentBoard({
                                   </div>
                                 ) : null}
                               </td>
-                              <td className="py-2 pr-3 align-top">{hasWork(person) ? dueWeekLabel(week) : ""}</td>
+                              <td className="py-2 pr-3 align-top">
+                                {showAll && person.entryId ? (
+                                  <input className={fieldClass} type="date" name={`date:entry:${person.entryId}`} defaultValue={person.date || week} />
+                                ) : person.entryId ? (
+                                  person.date || week
+                                ) : (
+                                  ""
+                                )}
+                              </td>
                               <td className="py-2 pr-3 align-top">
                                 <span className={managePeople ? "hidden print:inline" : undefined}>{person.position}</span>
                                 {managePeople && firstForPerson ? (
@@ -465,13 +466,13 @@ export function DevelopmentBoard({
                   }}
                 >
                   <input type="hidden" name="id" value={person.id} />
-                  <input type="hidden" name="week" value={week} />
+                  <input type="hidden" name="date" value={week} />
                   <input type="hidden" name="returnStore" value={store} />
                   <input type="hidden" name="returnPosition" value={position} />
                 </form>
                 <form id={`restore-${person.id}`} action={restoreDevelopmentPersonAction}>
                   <input type="hidden" name="id" value={person.id} />
-                  <input type="hidden" name="week" value={week} />
+                  <input type="hidden" name="date" value={week} />
                   <input type="hidden" name="returnStore" value={store} />
                   <input type="hidden" name="returnPosition" value={position} />
                 </form>

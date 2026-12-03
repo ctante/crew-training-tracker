@@ -26,6 +26,7 @@ export default async function SchedulePage({
   const tab = one(params.tab) || "scheduled";
   const query = one(params.q);
   const range = one(params.range) || "today";
+  const type = one(params.type) || "all";
   const data = await getSchedule({
     storeNumber,
     trainerId,
@@ -42,13 +43,22 @@ export default async function SchedulePage({
     tab,
     q: query,
     range: window.range,
+    type,
     from: window.range === "custom" ? window.start : "",
     to: window.range === "custom" ? window.end : "",
   };
-  const monthSessions = data.sessions.filter((session) => session.date.startsWith(data.month));
-  const overdue = data.sessions.filter((session) => session.overdue);
-  const upcoming = data.sessions.filter((session) => inWindow(session.date));
-  const doneInRange = data.done.filter((session) => inWindow(session.date));
+  const matchesType = (session: (typeof data.sessions)[number]) => {
+    if (type === "development") return session.kind === "development";
+    if (type === "crew") return session.kind !== "development";
+    if (type === "campus" || type === "floor" || type === "app") return session.kind === type;
+    return true;
+  };
+  const visibleSessions = data.sessions.filter(matchesType);
+  const visibleDone = data.done.filter(matchesType);
+  const monthSessions = visibleSessions.filter((session) => session.date.startsWith(data.month));
+  const overdue = visibleSessions.filter((session) => session.overdue);
+  const upcoming = visibleSessions.filter((session) => inWindow(session.date));
+  const doneInRange = visibleDone.filter((session) => inWindow(session.date));
   const peopleByDay = new Map<string, Set<string>>();
   for (const session of monthSessions) {
     const people = peopleByDay.get(session.date) ?? new Set<string>();
@@ -76,7 +86,7 @@ export default async function SchedulePage({
         </Suspense>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <FilterSelect
           label="Dates"
           name="range"
@@ -123,6 +133,21 @@ export default async function SchedulePage({
           ]}
         />
         <FilterSelect
+          label="Type"
+          name="type"
+          value={type}
+          basePath="/schedule"
+          query={current}
+          options={[
+            { value: "all", label: "All" },
+            { value: "crew", label: "Crew Training" },
+            { value: "development", label: "Development" },
+            { value: "campus", label: "Campus" },
+            { value: "floor", label: "Floor" },
+            { value: "app", label: "App" },
+          ]}
+        />
+        <FilterSelect
           label="List"
           name="tab"
           value={tab === "overdue" || tab === "done" ? tab : "scheduled"}
@@ -140,6 +165,7 @@ export default async function SchedulePage({
           {storeNumber ? <input type="hidden" name="store" value={storeNumber} /> : null}
           {trainerId ? <input type="hidden" name="trainer" value={trainerId} /> : null}
           {query ? <input type="hidden" name="q" value={query} /> : null}
+          {type && type !== "all" ? <input type="hidden" name="type" value={type} /> : null}
           <input type="hidden" name="tab" value={tab} />
           <input type="hidden" name="range" value="custom" />
           <label className="text-sm font-semibold">

@@ -133,14 +133,8 @@ export function ReportFilters({
         </label>
         {showWeek ? (
           <label className="text-sm font-semibold">
-            Due Week
-            <select className="mt-1 block min-h-11 w-full rounded-2xl border border-line bg-white px-3" name="week" defaultValue={week}>
-              {weeks.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
+            Date
+            <input className="mt-1 block min-h-11 w-full rounded-2xl border border-line bg-white px-3" type="date" name="date" defaultValue={week} />
           </label>
         ) : null}
         {locked ? (
