@@ -1,7 +1,16 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Disclosure } from "@/components/disclosure";
+
+type Menus = { openId: string | null; setOpenId: (id: string | null) => void };
+const MenusContext = createContext<Menus | null>(null);
+
+function MenuScope({ children }: { children: ReactNode }) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const value = useMemo(() => ({ openId, setOpenId }), [openId]);
+  return <MenusContext.Provider value={value}>{children}</MenusContext.Provider>;
+}
 
 type PersonChoice = { id: string; name: string; storeNumber: string };
 type ModuleChoice = { section: string; sectionTitle: string; sortOrder: number; name: string; value?: string };
@@ -116,6 +125,7 @@ export function ReportFilters({
   }
 
   return (
+    <MenuScope>
     <form action="/reports" className="rounded-3xl border border-line bg-card p-4">
       {noRestaurants ? <input type="hidden" name="org" value="0" /> : null}
       {!locked && org ? <input type="hidden" name="org" value="1" /> : null}
@@ -421,6 +431,7 @@ export function ReportFilters({
         Apply
       </button>
     </form>
+    </MenuScope>
   );
 }
 
@@ -442,15 +453,38 @@ function groupPeople(people: PersonChoice[]) {
 }
 
 function MultiDropdown({ label, summary, children }: { label: string; summary: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const id = useId();
+  const menus = useContext(MenusContext);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const open = menus?.openId === id;
+  const setOpen = (next: boolean) => menus?.setOpenId(next ? id : menus.openId === id ? null : menus.openId);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node) || !rootRef.current?.contains(target)) menus?.setOpenId(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") menus?.setOpenId(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, menus]);
+
   return (
-    <div className="relative text-sm font-semibold">
-      <span>{label}</span>
+    <div ref={rootRef} className="relative text-sm font-semibold" data-dropdown={label}>
+      <span id={`${id}-label`}>{label}</span>
       <button
         type="button"
         className="mt-1 flex min-h-11 w-full items-center justify-between rounded-2xl border border-line bg-white px-3 text-left font-normal"
         aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
+        aria-labelledby={`${id}-label`}
+        onClick={() => setOpen(!open)}
       >
         <Disclosure open={open} className="min-w-0 flex-1">
           <span className="truncate">{summary}</span>
@@ -459,9 +493,12 @@ function MultiDropdown({ label, summary, children }: { label: string; summary: s
       {open ? (
         <div
           className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-2xl border border-line bg-card p-3 shadow-lg"
-          onChange={() => setOpen(false)}
+          data-dropdown-panel={label}
           onClick={(event) => {
-            if (event.target instanceof HTMLButtonElement) setOpen(false);
+            const target = event.target;
+            if (!(target instanceof Element) || !target.closest("input, label, button")) return;
+            event.stopPropagation();
+            queueMicrotask(() => setOpen(false));
           }}
         >
           {children}
