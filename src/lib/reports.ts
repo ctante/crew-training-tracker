@@ -576,7 +576,7 @@ export async function getReports(filters: {
       daysToPath: row.pathDone ? daysBetween(row.startDate, row.pathDone) : null,
       foundationPercent: row.foundationPercent,
       inTimeWindow: rangeIsAll || foundationIn || pathIn,
-      overdue: row.overdue,
+      overdue: row.overdue.filter((session) => rangeIsAll || (session.date >= window.start && session.date <= window.end)),
       completed: row.completedInRange,
     };
   });

@@ -37,6 +37,8 @@ import {
   addDevelopmentWork,
   copyDevelopmentWeek,
   deactivateDevelopmentPerson,
+  deleteDevelopmentEntry,
+  updateDevelopmentEntry,
   importDevelopmentRows,
   parseDevelopmentCsv,
   removeDevelopmentTask,
@@ -384,6 +386,7 @@ export async function addDevelopmentWorkAction(formData: FormData) {
   try {
     await addDevelopmentWork({
       staffId: String(formData.get("staffId") || ""),
+      storeId: String(formData.get("workStoreId") || ""),
       date: dueDate,
       hours: String(formData.get("hours") || ""),
       trainingNeeded: String(formData.get("trainingNeeded") || ""),
@@ -404,6 +407,34 @@ export async function addDevelopmentWorkAction(formData: FormData) {
       extra,
     ),
   );
+}
+
+export async function updateDevelopmentEntryAction(formData: FormData) {
+  const dueDate = String(formData.get("date") || "");
+  try {
+    await updateDevelopmentEntry(String(formData.get("id") || ""), {
+      storeId: String(formData.get("storeId") || ""),
+      staffId: String(formData.get("staffId") || ""),
+      date: dueDate,
+      hours: String(formData.get("hours") || ""),
+      trainingNeeded: String(formData.get("trainingNeeded") || ""),
+      comments: String(formData.get("comments") || ""),
+    });
+  } catch (error) {
+    redirect(developmentReturn(formData, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(developmentReturn(formData, { saved: "updated" }));
+}
+
+export async function deleteDevelopmentEntryAction(formData: FormData) {
+  try {
+    await deleteDevelopmentEntry(String(formData.get("id") || ""));
+  } catch (error) {
+    redirect(developmentReturn(formData, { error: message(error) }));
+  }
+  refreshAll();
+  redirect(developmentReturn(formData, { saved: "deleted" }));
 }
 
 export async function addDevelopmentPersonAction(formData: FormData) {

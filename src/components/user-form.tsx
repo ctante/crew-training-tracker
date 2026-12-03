@@ -112,7 +112,14 @@ export function UserForm({
         <fieldset>
           <legend className="text-sm font-semibold">Restaurants</legend>
           <div className="mt-2 flex gap-2">
-            <button className={ghostButton} type="button" onClick={() => setStoreIds(stores.map((store) => store.id))}>
+            <button
+              className={ghostButton}
+              type="button"
+              onClick={() => {
+                const allOn = stores.length > 0 && stores.every((store) => storeIds.includes(store.id));
+                setStoreIds(allOn ? [] : stores.map((store) => store.id));
+              }}
+            >
               Select All
               <span className="ml-2 text-xs font-normal">Seleccionar todo</span>
             </button>

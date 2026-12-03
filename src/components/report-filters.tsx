@@ -184,8 +184,9 @@ export function ReportFilters({
               <SmallButton
                 label="Select All"
                 onClick={() => {
-                  setOrg(true);
-                  setPickedStores(stores);
+                  const allOn = org || (stores.length > 0 && pickedStores.length === stores.length);
+                  setOrg(!allOn);
+                  setPickedStores(allOn ? [] : stores);
                 }}
               />
               <SmallButton
@@ -234,8 +235,9 @@ export function ReportFilters({
             <SmallButton
               label="Select All"
               onClick={() => {
-                setPeopleAll(true);
-                setPickedPeople(people.map((person) => person.id));
+                const allOn = peopleAll || (people.length > 0 && pickedPeople.length === people.length);
+                setPeopleAll(!allOn);
+                setPickedPeople(allOn ? [] : people.map((person) => person.id));
               }}
             />
             <SmallButton
@@ -298,8 +300,9 @@ export function ReportFilters({
             <SmallButton
               label="Select All"
               onClick={() => {
-                setStatusAll(true);
-                setPickedStatuses(statusOptions);
+                const allOn = statusAll || (statusOptions.length > 0 && pickedStatuses.length === statusOptions.length);
+                setStatusAll(!allOn);
+                setPickedStatuses(allOn ? [] : statusOptions);
               }}
             />
             <SmallButton
@@ -336,8 +339,9 @@ export function ReportFilters({
               <SmallButton
                 label="Select All"
                 onClick={() => {
-                  setModulesAll(true);
-                  setPickedModules(modules.map(moduleValue));
+                  const allOn = modulesAll || (modules.length > 0 && pickedModules.length === modules.length);
+                  setModulesAll(!allOn);
+                  setPickedModules(allOn ? [] : modules.map(moduleValue));
                 }}
               />
               <SmallButton
@@ -453,7 +457,13 @@ function MultiDropdown({ label, summary, children }: { label: string; summary: s
         </Disclosure>
       </button>
       {open ? (
-        <div className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-2xl border border-line bg-card p-3 shadow-lg">
+        <div
+          className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-2xl border border-line bg-card p-3 shadow-lg"
+          onChange={() => setOpen(false)}
+          onClick={(event) => {
+            if (event.target instanceof HTMLButtonElement) setOpen(false);
+          }}
+        >
           {children}
         </div>
       ) : null}

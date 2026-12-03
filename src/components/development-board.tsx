@@ -4,8 +4,10 @@ import { useState } from "react";
 import {
   addDevelopmentWorkAction,
   deactivateDevelopmentPersonAction,
+  deleteDevelopmentEntryAction,
   restoreDevelopmentPersonAction,
   saveDevelopmentAction,
+  updateDevelopmentEntryAction,
   updateDevelopmentPersonAction,
 } from "@/app/actions";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
@@ -55,6 +57,8 @@ export function DevelopmentBoard({
   const [workStoreId, setWorkStoreId] = useState(defaultStore);
   const [nameQuery, setNameQuery] = useState("");
   const [repeats, setRepeats] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<string | null>(null);
+  const [editStoreId, setEditStoreId] = useState(defaultStore);
   const showAll = canEdit && editing;
   const managePeople = showAll && canManageRoster;
   const nameQueryKey = nameQuery.trim().toLowerCase();
@@ -62,7 +66,7 @@ export function DevelopmentBoard({
     (person) => person.storeId === workStoreId && person.name.toLowerCase().includes(nameQueryKey),
   );
 
-  function DayGroups({ people }: { people: DevelopmentPerson[] }) {
+  function DayGroups({ people, storeId }: { people: DevelopmentPerson[]; storeId: string }) {
   const days = new Map<string, DevelopmentPerson[]>();
   for (const person of [...people].sort((left, right) => left.date.localeCompare(right.date) || left.name.localeCompare(right.name))) {
     days.set(person.date, [...(days.get(person.date) ?? []), person]);
@@ -76,13 +80,119 @@ export function DevelopmentBoard({
           <ul className="mt-2 space-y-2">
             {rows.map((person) => (
               <li key={person.rowKey} className="rounded-2xl bg-sun/40 px-3 py-2">
-                <p className="font-semibold">
-                  {person.name}
-                  {person.position ? <span className="font-normal text-ink/70"> · {person.position}</span> : null}
-                </p>
-                <p className="text-sm text-ink/80">
-                  {[person.hours ? `${person.hours} hours` : "", person.trainingNeeded, person.comments].filter(Boolean).join(" · ")}
-                </p>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">
+                      {person.name || "—"}
+                      {person.position ? <span className="font-normal text-ink/70"> · {person.position}</span> : null}
+                    </p>
+                    <p className="text-sm text-ink/80">
+                      {[person.hours ? `${person.hours} hours` : "", person.trainingNeeded, person.comments].filter(Boolean).join(" · ") || "—"}
+                    </p>
+                  </div>
+                  {canEdit && person.entryId ? (
+                    <div className="flex gap-2 print:hidden">
+                      <button
+                        className={ghostButton}
+                        type="button"
+                        onClick={() => {
+                          setEditingEntry(person.entryId);
+                          setEditStoreId(storeId);
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button className={ghostButton} type="submit" form={`delete-${person.entryId}`}>
+                        Delete
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+                {canEdit && person.entryId && editingEntry === person.entryId ? (
+                  <div className="mt-3 flex flex-wrap items-end gap-3 print:hidden">
+                    <label className="text-sm font-semibold">
+                      Date
+                      <input className={`${fieldClass} mt-1`} type="date" name="date" form={`edit-${person.entryId}`} defaultValue={person.date || week} required />
+                    </label>
+                    <label className="text-sm font-semibold">
+                      Restaurant
+                      <select
+                        className={`${fieldClass} mt-1`}
+                        name="storeId"
+                        form={`edit-${person.entryId}`}
+                        value={editStoreId}
+                        onChange={(event) => setEditStoreId(event.target.value)}
+                      >
+                        {storeChoices.map((choice) => (
+                          <option key={choice.id} value={choice.id}>
+                            {choice.number}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-sm font-semibold">
+                      Trainer
+                      <select className={`${fieldClass} mt-1`} name="staffId" form={`edit-${person.entryId}`} defaultValue={person.id} key={`${editStoreId}:${person.entryId}`}>
+                        <option value="">—</option>
+                        {roster
+                          .filter((choice) => choice.storeId === editStoreId)
+                          .map((choice) => (
+                            <option key={choice.id} value={choice.id}>
+                              {choice.name}
+                              {choice.position ? ` · ${choice.position}` : ""}
+                            </option>
+                          ))}
+                        {person.id && !roster.some((choice) => choice.id === person.id) ? (
+                          <option value={person.id}>{person.name || "—"}</option>
+                        ) : null}
+                      </select>
+                    </label>
+                    <label className="text-sm font-semibold">
+                      Hours
+                      <select className={`${fieldClass} mt-1 w-28`} name="hours" form={`edit-${person.entryId}`} defaultValue={person.hours}>
+                        <option value=""> </option>
+                        {HOUR_CHOICES.map((choice) => (
+                          <option key={choice} value={choice}>
+                            {choice}
+                          </option>
+                        ))}
+                        {person.hours && !HOUR_CHOICES.includes(person.hours) ? <option value={person.hours}>{person.hours}</option> : null}
+                      </select>
+                    </label>
+                    <label className="text-sm font-semibold">
+                      {DEVELOPMENT_ACTIVITY.en}
+                      <select
+                        className={`${fieldClass} mt-1`}
+                        name="trainingNeeded"
+                        form={`edit-${person.entryId}`}
+                        defaultValue={tasks.includes(person.trainingNeeded) ? person.trainingNeeded : ""}
+                      >
+                        <option value=""> </option>
+                        {tasks.map((task) => (
+                          <option key={task} value={task}>
+                            {task}
+                          </option>
+                        ))}
+                        {person.trainingNeeded && !tasks.includes(person.trainingNeeded) ? (
+                          <option value={person.trainingNeeded}>{person.trainingNeeded}</option>
+                        ) : null}
+                      </select>
+                    </label>
+                    <label className="min-w-48 text-sm font-semibold">
+                      Comments
+                      <input className={`${fieldClass} mt-1`} name="comments" form={`edit-${person.entryId}`} defaultValue={person.comments} />
+                    </label>
+                    <input type="hidden" name="id" value={person.entryId} form={`edit-${person.entryId}`} />
+                    <input type="hidden" name="returnStore" value={store} form={`edit-${person.entryId}`} />
+                    <input type="hidden" name="returnPosition" value={position} form={`edit-${person.entryId}`} />
+                    <button className={primaryButton} type="submit" form={`edit-${person.entryId}`}>
+                      Save
+                    </button>
+                    <button className={ghostButton} type="button" onClick={() => setEditingEntry(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -125,7 +235,7 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
       {addingWork && canEdit ? (
         <form action={addDevelopmentWorkAction} className="mb-4 rounded-3xl border border-line bg-card p-4 print:hidden">
           <h2 className="font-display text-2xl">Add Work</h2>
-          <p className="mt-1 text-sm text-ink/70">Records hours, a development activity, or a comment for someone already on the roster. A person can have more than one activity on the same date.</p>
+          <p className="mt-1 text-sm text-ink/70">Records hours, a development activity, or a comment. Trainer is optional. A person can have more than one activity on the same date.</p>
           <input type="hidden" name="returnStore" value={store} />
           <input type="hidden" name="returnPosition" value={position} />
           <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -134,7 +244,7 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
               <input className={`${fieldClass} mt-1`} type="date" name="date" defaultValue={defaultDate || week} required />
             </label>
             <label className="text-sm font-semibold">
-              Store
+              Restaurant
               <select
                 className={`${fieldClass} mt-1`}
                 name="workStoreId"
@@ -145,7 +255,7 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
                   setNameQuery("");
                 }}
               >
-                <option value="">Choose a store</option>
+                <option value="">Choose a Restaurant</option>
                 {storeChoices.map((choice) => (
                   <option key={choice.id} value={choice.id}>
                     {choice.number}
@@ -154,7 +264,7 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
               </select>
             </label>
             <label className="text-sm font-semibold">
-              Name
+              Trainer
               <input
                 className={`${fieldClass} mt-1`}
                 value={nameQuery}
@@ -163,8 +273,8 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
                 onChange={(event) => setNameQuery(event.target.value)}
                 disabled={!workStoreId}
               />
-              <select className={`${fieldClass} mt-1`} name="staffId" required disabled={!workStoreId} key={`${workStoreId}:${nameQuery}`}>
-                {nameChoices.length === 0 ? <option value="">{workStoreId ? "No one at this restaurant" : "Choose a store first"}</option> : null}
+              <select className={`${fieldClass} mt-1`} name="staffId" disabled={!workStoreId} key={`${workStoreId}:${nameQuery}`}>
+                <option value="">—</option>
                 {nameChoices.map((person) => (
                   <option key={person.id} value={person.id}>
                     {person.name}
@@ -298,7 +408,7 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
                     )}
                   </div>
                   {!showAll && !showEveryone ? (
-                    <DayGroups people={item.people.filter(hasWork)} />
+                    <DayGroups people={item.people.filter(hasWork)} storeId={item.id} />
                   ) : (
                   <div className="mt-4 overflow-x-auto">
                     <table className="w-full min-w-[48rem] border-collapse text-sm">
@@ -328,7 +438,7 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
                             <tr key={person.rowKey} className={working ? "bg-sun/50" : undefined}>
                               <td className="py-2 pr-3 align-top font-semibold">
                                 <span className={managePeople ? "hidden print:inline" : undefined}>
-                                  {person.name}
+                                  {person.name || "—"}
                                   {person.active ? "" : " · Removed"}
                                 </span>
                                 {managePeople && firstForPerson ? (
@@ -485,6 +595,29 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
           </button>
         ) : null}
       </form>
+      {canEdit
+        ? sections.flatMap((item) =>
+            item.people
+              .filter((person) => person.entryId)
+              .map((person) => (
+                <div key={`entry-actions-${person.entryId}`}>
+                  <form id={`edit-${person.entryId}`} action={updateDevelopmentEntryAction} />
+                  <form
+                    id={`delete-${person.entryId}`}
+                    action={deleteDevelopmentEntryAction}
+                    onSubmit={(event) => {
+                      if (!window.confirm("Delete this activity? The person stays on the roster.")) event.preventDefault();
+                    }}
+                  >
+                    <input type="hidden" name="id" value={person.entryId ?? ""} />
+                    <input type="hidden" name="date" value={week} />
+                    <input type="hidden" name="returnStore" value={store} />
+                    <input type="hidden" name="returnPosition" value={position} />
+                  </form>
+                </div>
+              )),
+          )
+        : null}
       {managePeople
         ? sections.flatMap((item) =>
             item.people.filter((person, index) => item.people.findIndex((row) => row.id === person.id) === index).map((person) => (

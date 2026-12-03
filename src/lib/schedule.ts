@@ -42,5 +42,6 @@ export function developmentScheduleHref(
   permitted: boolean,
 ) {
   if (!permitted) return undefined;
-  return `/development?date=${row.date}&store=${row.storeNumber}&q=${encodeURIComponent(row.name)}`;
+  const base = `/development?date=${row.date}&store=${row.storeNumber}`;
+  return row.name ? `${base}&q=${encodeURIComponent(row.name)}` : base;
 }
