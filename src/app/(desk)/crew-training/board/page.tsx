@@ -135,7 +135,7 @@ function TraineeBoard({
               { value: "", label: "All restaurants" },
               ...data.stores.map((store) => ({
                 value: store.number,
-                label: `${storeLabel(store.number)} · ${store.activeTrainees}`,
+                label: storeLabel(store.number),
               })),
             ]}
           />
@@ -228,10 +228,10 @@ function SessionsPanel({
           : sessions.rows.filter((row) => !row.completed);
   const groups = groupByTrainee(shown);
   const tabs = [
-    ["scheduled", `Scheduled ${sessions.counts.scheduled}`],
-    ["overdue", `Overdue ${sessions.counts.overdue}`],
-    ["done", `Completed ${sessions.counts.done}`],
-    ["all", `All ${sessions.counts.all}`],
+    ["scheduled", "Scheduled"],
+    ["overdue", "Overdue"],
+    ["done", "Completed"],
+    ["all", "All"],
   ] as const;
   return (
     <>

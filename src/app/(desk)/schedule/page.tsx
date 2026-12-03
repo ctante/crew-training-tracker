@@ -172,9 +172,9 @@ export async function ScheduleScreen({
           basePath={path}
           query={current}
           options={[
-            { value: "scheduled", label: `Scheduled ${upcoming.length}` },
-            { value: "overdue", label: `Overdue ${overdue.length}` },
-            { value: "done", label: `Completed ${doneInRange.length}` },
+            { value: "scheduled", label: "Scheduled" },
+            { value: "overdue", label: "Overdue" },
+            { value: "done", label: "Completed" },
           ]}
         />
       </div>

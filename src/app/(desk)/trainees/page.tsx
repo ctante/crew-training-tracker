@@ -34,12 +34,6 @@ export default async function TraineesPage({
     store,
     rows: rows.filter((row) => row.storeNumber === store.number),
   }));
-  const counts = {
-    progress: data.rows.filter((row) => !row.scheduleComplete).length,
-    done: data.rows.filter((row) => completed(row)).length,
-    all: data.rows.length,
-  };
-
   return (
     <div>
       <PageHeader
@@ -74,9 +68,9 @@ export default async function TraineesPage({
           basePath="/trainees"
           query={{ q: query }}
           options={[
-            { value: "", label: `In progress ${counts.progress}` },
-            { value: "done", label: `Completed ${counts.done}` },
-            { value: "all", label: `All ${counts.all}` },
+            { value: "", label: "In progress" },
+            { value: "done", label: "Completed" },
+            { value: "all", label: "All" },
           ]}
         />
       </div>

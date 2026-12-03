@@ -178,7 +178,7 @@ export function ReportFilters({
         ) : (
           <MultiDropdown
             label="Restaurants"
-            summary={org ? restaurantLabel : pickedStores.length === 0 ? "No Restaurants" : pickedStores.length === 1 ? pickedStores[0] : `${pickedStores.length} Restaurants`}
+            summary={org ? restaurantLabel : pickedStores.length === 0 ? "No Restaurants" : pickedStores.join(", ")}
           >
             <div className="mb-2 flex gap-2">
               <SmallButton
@@ -228,7 +228,7 @@ export function ReportFilters({
         )}
         <MultiDropdown
           label="People"
-          summary={peopleAll ? "All People" : pickedPeople.length === 0 ? "No People" : pickedPeople.length === 1 ? people.find((person) => person.id === pickedPeople[0])?.name ?? "1 Person" : `${pickedPeople.length} People`}
+          summary={namedSelection(peopleAll, "All People", "No People", pickedPeople.map((id) => people.find((person) => person.id === id)?.name))}
         >
           <div className="mb-2 flex gap-2">
             <SmallButton
@@ -292,7 +292,7 @@ export function ReportFilters({
         </label>
         <MultiDropdown
           label="Status"
-          summary={statusAll ? "All Statuses" : pickedStatuses.length === 0 ? "No Statuses" : pickedStatuses.length === 1 ? pickedStatuses[0] : `${pickedStatuses.length} Statuses`}
+          summary={namedSelection(statusAll, "All Statuses", "No Statuses", pickedStatuses)}
         >
           <div className="mb-2 flex gap-2">
             <SmallButton
@@ -330,7 +330,7 @@ export function ReportFilters({
         {showModules ? (
           <MultiDropdown
             label="Module"
-            summary={modulesAll ? "All Modules" : pickedModules.length === 0 ? "No Modules" : pickedModules.length === 1 ? modules.find((item) => moduleValue(item) === pickedModules[0])?.name ?? "1 Module" : `${pickedModules.length} Modules`}
+            summary={namedSelection(modulesAll, "All Modules", "No Modules", pickedModules.map((value) => modules.find((item) => moduleValue(item) === value)?.name))}
           >
             <div className="mb-2 flex gap-2">
               <SmallButton
@@ -418,6 +418,13 @@ export function ReportFilters({
       </button>
     </form>
   );
+}
+
+function namedSelection(all: boolean, allLabel: string, noneLabel: string, names: Array<string | undefined>) {
+  if (all) return allLabel;
+  const chosen = names.filter((name): name is string => Boolean(name));
+  if (chosen.length === 0) return names.length === 0 ? noneLabel : "Selected";
+  return chosen.join(", ");
 }
 
 function groupPeople(people: PersonChoice[]) {
