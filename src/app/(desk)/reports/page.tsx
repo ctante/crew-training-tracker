@@ -123,6 +123,7 @@ export default async function ReportsPage({
       none,
       position: one(params.position),
       staffIds: personIds,
+      span: "day",
     });
     const file = await developmentCsv({
       date: data.date,
@@ -134,6 +135,7 @@ export default async function ReportsPage({
       statuses,
       activities,
       typeLabel,
+      span: "day",
     });
     const parsed = parseCsv(file.csv);
     const weeks = [{ value: data.date, label: data.label }];
