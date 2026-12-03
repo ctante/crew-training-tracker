@@ -38,3 +38,33 @@ body {
   outline: 2px solid #b42318;
   outline-offset: 2px;
 }
+
+.disclosure {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.disclosure::before {
+  content: "▶";
+  flex: none;
+  margin-top: 0.28em;
+  font-size: 0.68em;
+  line-height: 1;
+}
+
+.disclosure[data-open="true"]::before,
+details[open] > summary.disclosure::before {
+  content: "▼";
+}
+
+summary.disclosure {
+  display: flex;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.disclosure::-webkit-details-marker {
+  display: none;
+}

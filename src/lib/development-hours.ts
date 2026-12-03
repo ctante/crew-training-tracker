@@ -15,6 +15,7 @@ export type DevelopmentPerson = {
   hours: string;
   trainingNeeded: string;
   comments: string;
+  date: string;
 };
 
 export type DevelopmentStoreWeek = {
@@ -52,6 +53,16 @@ export function weekLabel(start: string): string {
 }
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const WEEKDAY_TITLE = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function developmentDayHeading(iso: string) {
+  const [year, month, day] = iso.split("-").map(Number);
+  const date = new Date(Date.UTC(year, (month || 1) - 1, day || 1));
+  const weekday = WEEKDAY_TITLE[date.getUTCDay()] ?? "Monday";
+  return `${weekday}, ${MONTH_SHORT[(month || 1) - 1]} ${day}`;
+}
 
 export function dueWeekLabel(start: string): string {
   const monday = mondayOf(start);

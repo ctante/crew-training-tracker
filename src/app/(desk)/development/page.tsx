@@ -4,7 +4,7 @@ import { copyDevelopmentAction, importDevelopmentAction } from "@/app/actions";
 import { DevelopmentBoard } from "@/components/development-board";
 import { PrintButton } from "@/components/print-button";
 import { Flash, PageHeader, fieldClass, ghostButton, primaryButton } from "@/components/ui";
-import { getDevelopment } from "@/lib/development";
+import { getDevelopment, mondayOf } from "@/lib/development";
 import { positionChoices } from "@/lib/employees";
 import { one, withParams } from "@/lib/format";
 
@@ -18,26 +18,27 @@ export default async function DevelopmentPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const requestedWeek = one(params.week);
+  const requestedDate = one(params.date) || one(params.week);
   const positions = await positionChoices();
   const data = await getDevelopment({
-    week: requestedWeek,
+    date: requestedDate,
     store: one(params.store),
     position: one(params.position),
     query: one(params.q),
   });
-  if (!requestedWeek && data.weekStart !== data.current) {
-    redirect(withParams("/development", { store: data.store, position: data.position, q: data.query }, { week: data.weekStart }));
+  if (!requestedDate || mondayOf(requestedDate) !== data.weekStart) {
+    redirect(withParams("/development", { store: data.store, position: data.position, q: data.query }, { date: data.weekStart }));
   }
   const showEveryone = one(params.people) === "all";
-  const query = { week: data.weekStart, store: data.store, position: data.position, people: showEveryone ? "all" : "", q: data.query };
+  const query = { date: data.weekStart, store: data.store, position: data.position, people: showEveryone ? "all" : "", q: data.query };
+  const defaultDate = data.current >= data.weekStart && data.current <= data.weekEnd ? data.current : data.weekStart;
 
   return (
     <div>
       <PageHeader
         kicker="Development"
         title={data.label}
-        description="Monday through Sunday. This view lists people who have work in the selected week. If this week is empty, it opens the latest week that has work. Edit lists the whole roster. Add work records hours or a development activity. New trainers and managers are added under Admin."
+        description="This view lists work for every day in the week. If this week is empty, it opens the latest week that has work. Each entry keeps its own date. Edit lists the whole roster."
         actions={
           <div className="print:hidden">
             <PrintButton />
@@ -52,29 +53,32 @@ export default async function DevelopmentPage({
             : one(params.saved) === "person"
               ? "Person saved."
               : one(params.saved) === "weeks"
-                ? `Work saved for ${one(params.count) || "several"} weeks.`
+                ? `Work saved for ${one(params.count) || "several"} dates.`
               : one(params.saved) === "work"
-              ? "Work saved for this week."
+              ? "Work saved for this date."
               : one(params.saved) === "removed"
-              ? "Person removed from the roster. Past weeks stay."
+              ? "Person removed from the roster. Past dates stay."
               : one(params.saved)
-                ? "Development week saved."
+                ? "Development date saved."
                 : one(params.notice)
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
-        <Link className={ghostButton} href={withParams("/development", query, { week: data.previous })}>
-          Previous week
+        <Link className={ghostButton} href={withParams("/development", query, { date: data.previous })}>
+          Previous Week
         </Link>
-        <Link className={ghostButton} href={withParams("/development", query, { week: data.current })}>
-          This week
+        <Link className={ghostButton} href={withParams("/development", query, { date: data.currentWeek })}>
+          This Week
         </Link>
-        <Link className={ghostButton} href={withParams("/development", query, { week: data.next })}>
-          Next week
+        <Link className={ghostButton} href={withParams("/development", query, { date: data.next })}>
+          Next Week
         </Link>
       </div>
       <form action="/development" className="mb-4 flex flex-wrap items-end gap-3 print:hidden">
-        <input type="hidden" name="week" value={data.weekStart} />
+        <label className="text-sm font-semibold">
+          Date
+          <input className={`${fieldClass} mt-1`} type="date" name="date" defaultValue={data.weekStart} required />
+        </label>
         {data.canChooseStores ? (
           <label className="text-sm font-semibold">
             Restaurant
@@ -110,15 +114,15 @@ export default async function DevelopmentPage({
       {data.canEdit ? (
         <div className="mb-4 flex flex-wrap items-center gap-3 print:hidden">
           <form action={copyDevelopmentAction}>
-            <input type="hidden" name="week" value={data.weekStart} />
+            <input type="hidden" name="date" value={data.weekStart} />
             <input type="hidden" name="store" value={data.store} />
             <input type="hidden" name="position" value={data.position} />
             <input type="hidden" name="stores" value={data.sections.map((store) => store.number).join(",")} />
             <button className={ghostButton} type="submit">
-              Copy last week
+              Copy previous week
             </button>
           </form>
-          <p className="text-sm text-ink/60">Copy last week replaces this week’s hours, comments, and store notes.</p>
+          <p className="text-sm text-ink/60">Copy previous week replaces this week. Each entry moves forward 7 days.</p>
         </div>
       ) : (
         <p className="mb-4 text-sm text-ink/60 print:hidden">You can view this week. An admin edits hours and comments.</p>
@@ -129,12 +133,11 @@ export default async function DevelopmentPage({
         canManageRoster={data.canManageRoster}
         tasks={data.tasks}
         week={data.weekStart}
+        defaultDate={defaultDate}
         store={data.store}
         position={data.position}
         storeChoices={data.storeChoices}
         roster={data.roster}
-        weekChoices={data.weekChoices}
-        currentWeek={data.current}
         positions={positions}
         showEveryone={showEveryone}
         everyoneHref={withParams("/development", query, { people: "all" })}
@@ -142,13 +145,13 @@ export default async function DevelopmentPage({
       />
       {data.canEdit ? (
         <details className="mt-6 rounded-3xl border border-line bg-card p-4 print:hidden">
-          <summary className="cursor-pointer font-semibold">Import a development CSV</summary>
+          <summary className="disclosure font-semibold">Import a development CSV</summary>
           <p className="mt-2 text-sm text-ink/70">
-            Columns: Employee, Restaurant, Position, Training Hours Needed, Development Activity, Comments. This writes the week shown above.
+            Columns: Employee, Restaurant, Position, Date, Training Hours Needed, Development Activity, Comments. A blank Date uses the Monday of the week shown above.
             Names must already be on that restaurant’s roster. Use this when promoting a sheet onto the live site later.
           </p>
           <form action={importDevelopmentAction} className="mt-3 flex flex-wrap items-end gap-3">
-            <input type="hidden" name="week" value={data.weekStart} />
+            <input type="hidden" name="date" value={data.weekStart} />
             <input type="hidden" name="store" value={data.store} />
             <input type="hidden" name="position" value={data.position} />
             <label className="text-sm font-semibold">

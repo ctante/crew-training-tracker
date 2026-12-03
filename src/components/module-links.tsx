@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Disclosure } from "@/components/disclosure";
 import { parseModuleLinks } from "@/lib/drive";
 
 export function ModuleLinks({
@@ -30,7 +31,9 @@ export function ModuleLinks({
               className="inline-flex min-h-11 items-center rounded-full bg-campus px-4 text-sm font-semibold text-white"
               onClick={() => setOpenId(openId === file.id ? null : file.id)}
             >
-              {openId === file.id ? "Hide video" : parsed.files.length > 1 ? `Watch video ${index + 1}` : "Watch video"}
+              <Disclosure open={openId === file.id}>
+                {openId === file.id ? "Hide video" : parsed.files.length > 1 ? `Watch video ${index + 1}` : "Watch video"}
+              </Disclosure>
             </button>
             <a href={file.href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold text-campus">
               Open in Drive

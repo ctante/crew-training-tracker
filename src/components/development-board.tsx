@@ -9,12 +9,12 @@ import {
   updateDevelopmentPersonAction,
 } from "@/app/actions";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
+import { Disclosure } from "@/components/disclosure";
 import { MAPPED_POSITIONS } from "@/lib/constants";
-import { DEVELOPMENT_ACTIVITY, HOUR_CHOICES, developmentHours, dueWeekLabel, formatHourTotal, nextWeek, type DevelopmentStoreWeek } from "@/lib/development-hours";
+import { DEVELOPMENT_ACTIVITY, HOUR_CHOICES, developmentDayHeading, developmentHours, formatHourTotal, type DevelopmentPerson, type DevelopmentStoreWeek } from "@/lib/development-hours";
 
 type StoreChoice = { id: string; number: string };
 type RosterPerson = { id: string; name: string; storeId: string; storeNumber: string; position: string };
-type WeekChoice = { value: string; label: string };
 
 export function DevelopmentBoard({
   sections,
@@ -22,12 +22,11 @@ export function DevelopmentBoard({
   canManageRoster,
   tasks,
   week,
+  defaultDate,
   store,
   position,
   storeChoices,
   roster,
-  weekChoices,
-  currentWeek,
   positions = [...MAPPED_POSITIONS],
   showEveryone,
   everyoneHref,
@@ -38,12 +37,11 @@ export function DevelopmentBoard({
   canManageRoster: boolean;
   tasks: string[];
   week: string;
+  defaultDate?: string;
   store: string;
   position: string;
   storeChoices: StoreChoice[];
   roster: RosterPerson[];
-  weekChoices: WeekChoice[];
-  currentWeek: string;
   positions?: string[];
   showEveryone: boolean;
   everyoneHref: string;
@@ -64,7 +62,37 @@ export function DevelopmentBoard({
     (person) => person.storeId === workStoreId && person.name.toLowerCase().includes(nameQueryKey),
   );
 
-  function hasWork(person: DevelopmentStoreWeek["people"][number]) {
+  function DayGroups({ people }: { people: DevelopmentPerson[] }) {
+  const days = new Map<string, DevelopmentPerson[]>();
+  for (const person of [...people].sort((left, right) => left.date.localeCompare(right.date) || left.name.localeCompare(right.name))) {
+    days.set(person.date, [...(days.get(person.date) ?? []), person]);
+  }
+  if (days.size === 0) return <p className="mt-4 text-sm text-ink/60">No work on the days in this week.</p>;
+  return (
+    <div className="mt-4 space-y-4">
+      {[...days.entries()].map(([iso, rows]) => (
+        <section key={iso}>
+          <h3 className="font-display text-2xl">{developmentDayHeading(iso)}</h3>
+          <ul className="mt-2 space-y-2">
+            {rows.map((person) => (
+              <li key={person.rowKey} className="rounded-2xl bg-sun/40 px-3 py-2">
+                <p className="font-semibold">
+                  {person.name}
+                  {person.position ? <span className="font-normal text-ink/70"> · {person.position}</span> : null}
+                </p>
+                <p className="text-sm text-ink/80">
+                  {[person.hours ? `${person.hours} hours` : "", person.trainingNeeded, person.comments].filter(Boolean).join(" · ")}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function hasWork(person: DevelopmentStoreWeek["people"][number]) {
     return Boolean(person.hours.trim() || person.trainingNeeded.trim() || person.comments.trim());
   }
 
@@ -97,20 +125,13 @@ export function DevelopmentBoard({
       {addingWork && canEdit ? (
         <form action={addDevelopmentWorkAction} className="mb-4 rounded-3xl border border-line bg-card p-4 print:hidden">
           <h2 className="font-display text-2xl">Add Work</h2>
-          <p className="mt-1 text-sm text-ink/70">Records hours, a development activity, or a comment for someone already on the roster. A person can have more than one activity in the same Due Week.</p>
-          <input type="hidden" name="week" value={week} />
+          <p className="mt-1 text-sm text-ink/70">Records hours, a development activity, or a comment for someone already on the roster. A person can have more than one activity on the same date.</p>
           <input type="hidden" name="returnStore" value={store} />
           <input type="hidden" name="returnPosition" value={position} />
           <div className="mt-3 flex flex-wrap items-end gap-3">
             <label className="text-sm font-semibold">
-              Due Week
-              <select className={`${fieldClass} mt-1`} name="dueWeek" defaultValue={nextWeek(currentWeek)}>
-                {weekChoices.map((choice) => (
-                  <option key={choice.value} value={choice.value}>
-                    {choice.label}
-                  </option>
-                ))}
-              </select>
+              Date
+              <input className={`${fieldClass} mt-1`} type="date" name="date" defaultValue={defaultDate || week} required />
             </label>
             <label className="text-sm font-semibold">
               Store
@@ -206,7 +227,7 @@ export function DevelopmentBoard({
         </form>
       ) : null}
       <form action={saveDevelopmentAction}>
-        <input type="hidden" name="week" value={week} />
+        <input type="hidden" name="date" value={week} />
         <input type="hidden" name="store" value={store} />
         <input type="hidden" name="position" value={position} />
         <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
@@ -218,7 +239,7 @@ export function DevelopmentBoard({
           </button>
           {canEdit ? (
             <button className={editing ? primaryButton : ghostButton} type="button" onClick={() => setEditing((value) => !value)}>
-              {editing ? "Done editing" : "Edit"}
+              {editing ? "Finish editing" : "Edit"}
             </button>
           ) : null}
           {managePeople ? (
@@ -259,7 +280,9 @@ export function DevelopmentBoard({
                   aria-expanded={expanded}
                   onClick={() => setOpen((current) => ({ ...current, [item.id]: !expanded }))}
                 >
-                  <span className="font-display text-3xl">{item.number}</span>
+                  <Disclosure open={expanded} className="font-display text-3xl">
+                    {item.number}
+                  </Disclosure>
                   <span className="text-sm font-semibold">
                     {new Set(item.people.map((person) => person.id)).size}{" "}
                     {new Set(item.people.map((person) => person.id)).size === 1 ? "person" : "people"} · {formatHourTotal(item.hoursTotal)} hours
@@ -274,12 +297,15 @@ export function DevelopmentBoard({
                       <p className="mt-1 whitespace-pre-wrap text-ink/80">{item.notes || "None"}</p>
                     )}
                   </div>
+                  {!showAll && !showEveryone ? (
+                    <DayGroups people={item.people.filter(hasWork)} />
+                  ) : (
                   <div className="mt-4 overflow-x-auto">
                     <table className="w-full min-w-[48rem] border-collapse text-sm">
                       <thead>
                         <tr className="border-b border-line text-left">
                           <th className="py-2 pr-3 font-semibold">Employee</th>
-                          <th className="py-2 pr-3 font-semibold">Due Week</th>
+                          <th className="py-2 pr-3 font-semibold">Date</th>
                           <th className="py-2 pr-3 font-semibold">Position</th>
                           <th className="py-2 pr-3 font-semibold">Training Hours Needed</th>
                           <th className="py-2 pr-3 font-semibold">
@@ -308,7 +334,7 @@ export function DevelopmentBoard({
                                 {managePeople && firstForPerson ? (
                                   <div className="print:hidden">
                                     <input type="hidden" name="id" value={person.id} form={editForm} />
-                                    <input type="hidden" name="week" value={week} form={editForm} />
+                                    <input type="hidden" name="date" value={week} form={editForm} />
                                     <input type="hidden" name="returnStore" value={store} form={editForm} />
                                     <input type="hidden" name="returnPosition" value={position} form={editForm} />
                                     <input
@@ -343,7 +369,15 @@ export function DevelopmentBoard({
                                   </div>
                                 ) : null}
                               </td>
-                              <td className="py-2 pr-3 align-top">{hasWork(person) ? dueWeekLabel(week) : ""}</td>
+                              <td className="py-2 pr-3 align-top">
+                                {showAll && person.entryId ? (
+                                  <input className={fieldClass} type="date" name={`date:entry:${person.entryId}`} defaultValue={person.date || week} />
+                                ) : person.entryId ? (
+                                  person.date || week
+                                ) : (
+                                  ""
+                                )}
+                              </td>
                               <td className="py-2 pr-3 align-top">
                                 <span className={managePeople ? "hidden print:inline" : undefined}>{person.position}</span>
                                 {managePeople && firstForPerson ? (
@@ -439,6 +473,7 @@ export function DevelopmentBoard({
                     </table>
                     {item.people.length === 0 ? <p className="mt-3 text-sm text-ink/60">No one to show.</p> : null}
                   </div>
+                  )}
                 </div>
               </section>
             );
@@ -465,13 +500,13 @@ export function DevelopmentBoard({
                   }}
                 >
                   <input type="hidden" name="id" value={person.id} />
-                  <input type="hidden" name="week" value={week} />
+                  <input type="hidden" name="date" value={week} />
                   <input type="hidden" name="returnStore" value={store} />
                   <input type="hidden" name="returnPosition" value={position} />
                 </form>
                 <form id={`restore-${person.id}`} action={restoreDevelopmentPersonAction}>
                   <input type="hidden" name="id" value={person.id} />
-                  <input type="hidden" name="week" value={week} />
+                  <input type="hidden" name="date" value={week} />
                   <input type="hidden" name="returnStore" value={store} />
                   <input type="hidden" name="returnPosition" value={position} />
                 </form>

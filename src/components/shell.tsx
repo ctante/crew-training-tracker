@@ -7,6 +7,8 @@ export function Shell({
   showAdmin,
   showReports,
   showDevelopment,
+  showCrewTrainerTraining,
+  showManagerTraining,
   showAddTrainee,
   signedInLabel,
   showChangePassword,
@@ -16,19 +18,27 @@ export function Shell({
   showAdmin: boolean;
   showReports: boolean;
   showDevelopment: boolean;
+  showCrewTrainerTraining: boolean;
+  showManagerTraining: boolean;
   showAddTrainee: boolean;
   signedInLabel: string;
   showChangePassword: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
+    <div className="min-h-screen lg:grid lg:grid-cols-[280px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-screen flex-col bg-bark text-white print:hidden lg:flex">
-        <Link href="/" className="block px-5 pb-2 pt-6">
+        <Link href="/schedule" className="block px-5 pb-2 pt-6">
           <p className="font-display text-xl leading-tight text-sun">Individual Training System (ITS)</p>
           <p className="mt-1 text-sm text-white/70">Signed in · {signedInLabel}</p>
         </Link>
-        <SideNav showAdmin={showAdmin} showReports={showReports} showDevelopment={showDevelopment} />
+        <SideNav
+          showAdmin={showAdmin}
+          showReports={showReports}
+          showDevelopment={showDevelopment}
+          showCrewTrainerTraining={showCrewTrainerTraining}
+          showManagerTraining={showManagerTraining}
+        />
         <div className="mt-auto space-y-3 px-5 pb-5">
           {showChangePassword ? (
             <Link href="/account/password" className="block text-xs font-semibold text-white/70 underline-offset-2 hover:underline">
@@ -44,7 +54,7 @@ export function Shell({
       </aside>
       <div className="min-w-0">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line/80 bg-paper/95 px-4 py-3 backdrop-blur print:hidden lg:hidden">
-          <Link href="/">
+          <Link href="/schedule">
             <p className="font-display text-xl leading-none text-bark">ITS</p>
             <p className="text-xs text-ink/60">Signed in · {signedInLabel}</p>
           </Link>
@@ -74,7 +84,13 @@ export function Shell({
         ) : null}
         <main className="mx-auto w-full max-w-6xl px-4 py-5 pb-28 print:max-w-none print:px-0 print:py-0 lg:px-8 lg:py-8 lg:pb-12">{children}</main>
       </div>
-      <TabNav showAdmin={showAdmin} showReports={showReports} showDevelopment={showDevelopment} />
+      <TabNav
+        showAdmin={showAdmin}
+        showReports={showReports}
+        showDevelopment={showDevelopment}
+        showCrewTrainerTraining={showCrewTrainerTraining}
+        showManagerTraining={showManagerTraining}
+      />
     </div>
   );
 }

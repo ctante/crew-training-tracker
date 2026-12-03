@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { Disclosure } from "@/components/disclosure";
 import { Flag } from "@/components/ui";
 import { storeLabel } from "@/lib/format";
 import { sessionSurface } from "@/lib/session-tone";
@@ -54,16 +55,17 @@ export function ScheduleGroups({ sessions, empty }: { sessions: ScheduleSession[
                 aria-expanded={expanded}
                 onClick={() => setOpen((current) => ({ ...current, [traineeId]: !expanded }))}
               >
-                <span>
-                  <span className="block text-xs font-semibold uppercase tracking-[0.12em] text-ink/55">{storeLabel(rows[0].storeNumber)}</span>
-                  <span className="block text-lg font-semibold">{rows[0].traineeName}</span>
-                  <span className="mt-1 block text-sm text-ink/70">
-                    {rows.length} {rows.length === 1 ? "session" : "sessions"}
-                    {todayCount > 0 ? ` · ${todayCount} today` : ""}
-                    {overdueCount > 0 ? ` · ${overdueCount} overdue` : ""}
+                <Disclosure open={expanded} className="min-w-0 flex-1">
+                  <span>
+                    <span className="block text-xs font-semibold uppercase tracking-[0.12em] text-ink/55">{storeLabel(rows[0].storeNumber)}</span>
+                    <span className="block text-lg font-semibold">{rows[0].traineeName}</span>
+                    <span className="mt-1 block text-sm text-ink/70">
+                      {rows.length} {rows.length === 1 ? "session" : "sessions"}
+                      {todayCount > 0 ? ` · ${todayCount} today` : ""}
+                      {overdueCount > 0 ? ` · ${overdueCount} overdue` : ""}
+                    </span>
                   </span>
-                </span>
-                <span className="text-sm font-semibold text-ink/60">{expanded ? "Hide" : "Show"}</span>
+                </Disclosure>
               </button>
               {expanded ? (
                 <div className="space-y-2 px-4 pb-4">
@@ -83,13 +85,14 @@ export function ScheduleGroups({ sessions, empty }: { sessions: ScheduleSession[
 function SessionCard({ session }: { session: ScheduleSession }) {
   return (
     <Link
-      href={`/trainees/${session.traineeId}#module-${session.sortOrder}`}
+      href={session.href || `/trainees/${session.traineeId}#module-${session.sortOrder}`}
       className={`block rounded-3xl border px-4 py-3 shadow-sm ${sessionSurface({ overdue: session.overdue, dueToday: session.dueToday })}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink/45">
-            {formatDate(session.date)} · {session.sectionTitle}
+            {session.itemType || "Crew Training"} · {formatDate(session.date)}
+            {session.kind === "development" ? "" : ` · ${session.sectionTitle}`}
             {session.timeLabel ? ` · ${session.timeLabel}` : ""}
           </p>
           <p className="font-semibold">{session.moduleName}</p>
@@ -98,9 +101,13 @@ function SessionCard({ session }: { session: ScheduleSession }) {
           {session.overdue ? <Flag kind="overdue">Overdue</Flag> : null}
           {session.dueToday ? <Flag kind="today">Due today</Flag> : null}
           {session.traineeStatus === "PAUSED" ? <Flag kind="paused">Paused</Flag> : null}
-          <Flag kind={session.kind === "campus" ? "campus" : session.kind === "app" ? "app" : "floor"}>
-            {session.kind === "campus" ? "Campus" : session.kind === "app" ? "App" : "Floor"}
-          </Flag>
+          {session.kind === "development" ? (
+            <Flag kind="review">Development</Flag>
+          ) : (
+            <Flag kind={session.kind === "campus" ? "campus" : session.kind === "app" ? "app" : "floor"}>
+              {session.kind === "campus" ? "Campus" : session.kind === "app" ? "App" : "Floor"}
+            </Flag>
+          )}
         </div>
       </div>
       <p className="mt-1 text-sm text-ink/70">

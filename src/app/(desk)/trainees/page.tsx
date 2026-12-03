@@ -2,12 +2,13 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { addSecondPathAction } from "@/app/actions";
 import { TraineeSearch } from "@/components/trainee-search";
+import { FilterSelect } from "@/components/filter-select";
 import { CollapsibleSections } from "@/components/collapsible-sections";
 import { Flag, PageHeader } from "@/components/ui";
 import { languageName } from "@/lib/constants";
 import { access, allows } from "@/lib/access";
 import { getDashboard } from "@/lib/data";
-import { one, storeLabel, withParams } from "@/lib/format";
+import { one, storeLabel } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -33,18 +34,12 @@ export default async function TraineesPage({
     store,
     rows: rows.filter((row) => row.storeNumber === store.number),
   }));
-  const counts = {
-    progress: data.rows.filter((row) => !row.scheduleComplete).length,
-    done: data.rows.filter((row) => completed(row)).length,
-    all: data.rows.length,
-  };
-
   return (
     <div>
       <PageHeader
         kicker="Roster"
         title="Trainees"
-        description="In progress is anyone who has not finished Foundation plus every path they have. Completed means those sections are all done. People marked inactive on the employee roster stay off every list until they are active again."
+        description="In progress is anyone who has not finished Foundation plus every path they have. Completed means those sections are all completed. People marked inactive on the employee roster stay off every list until they are active again."
         actions={
           <div className="flex flex-wrap gap-2">
             {allows(who, "sign_off") ? (
@@ -65,24 +60,19 @@ export default async function TraineesPage({
           <TraineeSearch />
         </Suspense>
       </div>
-      <div className="mb-4 flex flex-wrap gap-2">
-        {(
-          [
-            ["progress", `In progress ${counts.progress}`],
-            ["done", `Completed ${counts.done}`],
-            ["all", `All ${counts.all}`],
-          ] as const
-        ).map(([value, label]) => (
-          <Link
-            key={value}
-            href={withParams("/trainees", { q: query }, { list: value === "progress" ? null : value })}
-            className={`inline-flex min-h-10 items-center rounded-full border px-3 text-sm font-semibold ${
-              list === value ? "border-bark bg-bark text-white" : "border-line bg-card"
-            }`}
-          >
-            {label}
-          </Link>
-        ))}
+      <div className="mb-4 max-w-xs">
+        <FilterSelect
+          label="List"
+          name="list"
+          value={list === "progress" ? "" : list}
+          basePath="/trainees"
+          query={{ q: query }}
+          options={[
+            { value: "", label: "In progress" },
+            { value: "done", label: "Completed" },
+            { value: "all", label: "All" },
+          ]}
+        />
       </div>
       <CollapsibleSections
         sections={groups.map(({ store, rows }) => ({
@@ -117,7 +107,7 @@ export default async function TraineesPage({
                       </span>
                       <span className="flex shrink-0 items-center gap-2 text-sm">
                         {row.status === "PAUSED" ? <Flag kind="paused">Paused</Flag> : null}
-                        {row.status === "COMPLETED" ? <Flag kind="done">Done</Flag> : null}
+                        {row.status === "COMPLETED" ? <Flag kind="done">Completed</Flag> : null}
                         {row.progress.percent}%
                       </span>
                     </Link>

@@ -31,6 +31,7 @@ import {
   splitTitles,
   todayIso,
 } from "./format";
+import { developmentScheduleHref, scheduleShowsDevelopment } from "./schedule";
 import {
   hasProgressMark,
   inferPathChoice,
@@ -1060,8 +1061,12 @@ function matchesTraineeName(name: string, query?: string) {
   return name.toLowerCase().includes(needle);
 }
 
-export async function getSchedule(filters: { storeNumber?: string; trainerId?: string; month?: string; query?: string; showInactive?: boolean }) {
-  const who = await access();
+export async function getSchedule(
+  filters: { storeNumber?: string; trainerId?: string; month?: string; query?: string; showInactive?: boolean },
+  scope?: Access,
+) {
+  const who = scope ?? (await access());
+  const includeDevelopment = scheduleShowsDevelopment(who);
   const storeWhere = storeNumberWhere(who, filters.storeNumber);
   const today = todayIso();
   const month = filters.month && /^\d{4}-\d{2}$/.test(filters.month) ? filters.month : currentMonthKey();
@@ -1132,6 +1137,7 @@ export async function getSchedule(filters: { storeNumber?: string; trainerId?: s
       sectionTitle: sectionTitle(language, section),
       timeLabel: row.module.timeLabel,
       kind: row.module.kind,
+      itemType: "Crew Training",
       trainerName: row.trainerLabel,
       trainerIsGm: Boolean(row.trainer?.isGm),
       overdue: !completed && date < today,
@@ -1139,14 +1145,61 @@ export async function getSchedule(filters: { storeNumber?: string; trainerId?: s
       traineeStatus: row.trainee.status,
     };
   };
+  const developmentRows =
+    !includeDevelopment || filters.trainerId
+      ? []
+      : await prisma.developmentEntry.findMany({
+          where: {
+            OR: [{ hours: { not: "" } }, { trainingNeeded: { not: "" } }, { comments: { not: "" } }],
+            staff: {
+              active: true,
+              ...visibleLinkedWhere(Boolean(filters.showInactive)),
+              ...(storeWhere ? { store: storeWhere } : {}),
+            },
+          },
+          include: { staff: { include: { store: true } } },
+        });
+  const developmentSessions: ScheduleSession[] = developmentRows.flatMap((row) => {
+    if (!matchesTraineeName(row.staff.name, filters.query)) return [];
+    const activity = row.trainingNeeded || row.comments || "Development";
+    return [
+      {
+        id: row.id,
+        date: row.date,
+        traineeId: row.staffId,
+        traineeName: row.staff.name,
+        storeNumber: row.staff.store.number,
+        storeName: row.staff.store.name,
+        moduleName: activity,
+        sortOrder: 0,
+        section: "FOUNDATION" as const,
+        sectionTitle: "Development",
+        timeLabel: row.hours,
+        kind: "development",
+        itemType: "Development",
+        href: developmentScheduleHref(
+          { date: row.date, storeNumber: row.staff.store.number, name: row.staff.name },
+          includeDevelopment,
+        ),
+        trainerName: "",
+        trainerIsGm: false,
+        overdue: false,
+        dueToday: row.date === today,
+        traineeStatus: "ACTIVE",
+      },
+    ];
+  });
   const byDate = (left: ScheduleSession, right: ScheduleSession) =>
     left.date.localeCompare(right.date) ||
     left.storeNumber.localeCompare(right.storeNumber) ||
     left.traineeName.localeCompare(right.traineeName);
-  const sessions = rows.flatMap((row) => {
-    const session = toSession(row, false);
-    return session && matchesTraineeName(session.traineeName, filters.query) ? [session] : [];
-  }).sort(byDate);
+  const sessions = [
+    ...rows.flatMap((row) => {
+      const session = toSession(row, false);
+      return session && matchesTraineeName(session.traineeName, filters.query) ? [session] : [];
+    }),
+    ...developmentSessions,
+  ].sort(byDate);
   const done = doneRows.flatMap((row) => {
     const session = toSession(row, true);
     return session && matchesTraineeName(session.traineeName, filters.query) ? [session] : [];

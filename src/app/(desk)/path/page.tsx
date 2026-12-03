@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CollapsibleSections } from "@/components/collapsible-sections";
+import { FilterSelect } from "@/components/filter-select";
 import { ModuleLinks } from "@/components/module-links";
 import { Flag, PageHeader } from "@/components/ui";
 import { BLOCKS, CAMPUS_HOME, blockFor } from "@/lib/constants";
@@ -31,14 +32,19 @@ export default async function PathPage({
           </Link>
         }
       />
-      <div className="mb-4 flex flex-wrap gap-2">
-        <Link href="/path?lang=en" className={`rounded-full px-4 py-2 text-sm font-semibold ${language === "en" ? "bg-bark text-white" : "bg-card border border-line"}`}>
-          English
-        </Link>
-        <Link href="/path?lang=es" className={`rounded-full px-4 py-2 text-sm font-semibold ${language === "es" ? "bg-bark text-white" : "bg-card border border-line"}`}>
-          Español
-        </Link>
-        <a href={CAMPUS_HOME} target="_blank" rel="noopener noreferrer" className="rounded-full border border-line bg-card px-4 py-2 text-sm font-semibold text-campus">
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <FilterSelect
+          label="Language"
+          name="lang"
+          value={language}
+          basePath="/path"
+          query={{}}
+          options={[
+            { value: "en", label: "English" },
+            { value: "es", label: "Español" },
+          ]}
+        />
+        <a href={CAMPUS_HOME} target="_blank" rel="noopener noreferrer" className="self-end inline-flex min-h-11 items-center rounded-full border border-line bg-card px-4 text-sm font-semibold text-campus">
           Campus library
         </a>
       </div>
@@ -91,7 +97,7 @@ export default async function PathPage({
                   <ModuleLinks link={module.link} empty="No Campus link" />
                   {titles.length > 0 ? (
                     <details>
-                      <summary className="cursor-pointer font-semibold">Video titles</summary>
+                      <summary className="disclosure font-semibold">Video titles</summary>
                       <ul className="mt-1 list-disc pl-5 text-ink/75">
                         {titles.map((title) => (
                           <li key={title}>{title}</li>

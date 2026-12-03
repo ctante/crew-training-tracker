@@ -103,7 +103,9 @@ export function sessionCookieOptions() {
   };
 }
 
+export const HOME_PATH = "/schedule";
+
 export function safeNextPath(value: string | null | undefined) {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/login")) return "/";
+  if (!value || value === "/" || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/login")) return HOME_PATH;
   return value;
 }

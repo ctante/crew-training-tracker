@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { translateMissingAction } from "@/app/actions";
 import { AddModuleForm } from "@/components/add-module-form";
 import { AdminNav } from "@/components/admin-nav";
+import { FilterSelect } from "@/components/filter-select";
 import { ModuleEditor } from "@/components/module-editor";
 import { Flash, PageHeader, ghostButton } from "@/components/ui";
 import { access, allows } from "@/lib/access";
@@ -45,13 +46,18 @@ export default async function ModulesAdminPage({
           </Link>
         }
       />
-      <div className="mb-4 flex gap-2">
-        <Link href="/admin/modules?lang=en" className={`rounded-full px-4 py-2 text-sm font-semibold ${language === "en" ? "bg-bark text-white" : "border border-line bg-card"}`}>
-          English
-        </Link>
-        <Link href="/admin/modules?lang=es" className={`rounded-full px-4 py-2 text-sm font-semibold ${language === "es" ? "bg-bark text-white" : "border border-line bg-card"}`}>
-          Español
-        </Link>
+      <div className="mb-4 max-w-xs">
+        <FilterSelect
+          label="Language"
+          name="lang"
+          value={language}
+          basePath="/admin/modules"
+          query={{}}
+          options={[
+            { value: "en", label: "English" },
+            { value: "es", label: "Español" },
+          ]}
+        />
       </div>
       <div className="mb-4">
         <form action={translateMissingAction}>

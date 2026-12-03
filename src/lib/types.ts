@@ -143,6 +143,8 @@ export type ScheduleSession = {
   overdue: boolean;
   dueToday: boolean;
   traineeStatus: string;
+  itemType?: string;
+  href?: string;
 };
 
 export type ModuleTemplate = {

@@ -4,9 +4,11 @@ import { FilterSelect } from "@/components/filter-select";
 import { ScheduleGroups } from "@/components/schedule-groups";
 import { TraineeSearch } from "@/components/trainee-search";
 import { PageHeader } from "@/components/ui";
+import { access } from "@/lib/access";
 import { groupByTrainerPosition } from "@/lib/constants";
 import { getSchedule } from "@/lib/data";
 import { formatMonth, formatShortDate, monthGrid, one, sessionWindow, shiftMonth, storeLabel, withParams } from "@/lib/format";
+import { scheduleHasRows, scheduleTypeOptions } from "@/lib/schedule";
 
 export const dynamic = "force-dynamic";
 
@@ -14,10 +16,20 @@ export const metadata = { title: "Schedule" };
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-export default async function SchedulePage({
+export default function SchedulePage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return <ScheduleScreen searchParams={searchParams} />;
+}
+
+export async function ScheduleScreen({
+  searchParams,
+  lockedType,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  lockedType?: "crew" | "development";
 }) {
   const params = await searchParams;
   const storeNumber = one(params.store);
@@ -26,12 +38,20 @@ export default async function SchedulePage({
   const tab = one(params.tab) || "scheduled";
   const query = one(params.q);
   const range = one(params.range) || "today";
-  const data = await getSchedule({
-    storeNumber,
-    trainerId,
-    month: one(params.month),
-    query,
-  });
+  const who = await access();
+  const typeOptions = scheduleTypeOptions(who);
+  const requestedType = one(params.type) || "all";
+  const type = lockedType ?? (typeOptions.some((option) => option.value === requestedType) ? requestedType : "all");
+  const path = lockedType === "crew" ? "/crew-training/schedule" : lockedType === "development" ? "/manager-development/schedule" : "/schedule";
+  const data = await getSchedule(
+    {
+      storeNumber,
+      trainerId,
+      month: one(params.month),
+      query,
+    },
+    who,
+  );
   const window = sessionWindow(data.today, range, one(params.from), one(params.to));
   const inWindow = (date: string) => date >= window.start && date <= window.end;
   const current = {
@@ -42,13 +62,22 @@ export default async function SchedulePage({
     tab,
     q: query,
     range: window.range,
+    type: lockedType ? "" : type,
     from: window.range === "custom" ? window.start : "",
     to: window.range === "custom" ? window.end : "",
   };
-  const monthSessions = data.sessions.filter((session) => session.date.startsWith(data.month));
-  const overdue = data.sessions.filter((session) => session.overdue);
-  const upcoming = data.sessions.filter((session) => inWindow(session.date));
-  const doneInRange = data.done.filter((session) => inWindow(session.date));
+  const matchesType = (session: (typeof data.sessions)[number]) => {
+    if (!scheduleHasRows(type)) return false;
+    if (type === "development") return session.kind === "development";
+    if (type === "crew") return session.kind !== "development";
+    return true;
+  };
+  const visibleSessions = data.sessions.filter(matchesType);
+  const visibleDone = data.done.filter(matchesType);
+  const monthSessions = visibleSessions.filter((session) => session.date.startsWith(data.month));
+  const overdue = visibleSessions.filter((session) => session.overdue);
+  const upcoming = visibleSessions.filter((session) => inWindow(session.date));
+  const doneInRange = visibleDone.filter((session) => inWindow(session.date));
   const peopleByDay = new Map<string, Set<string>>();
   for (const session of monthSessions) {
     const people = peopleByDay.get(session.date) ?? new Set<string>();
@@ -65,9 +94,13 @@ export default async function SchedulePage({
         kicker="Agenda"
         title={store ? storeLabel(store.number) : "All Restaurants"}
         description={
-          store
-            ? `GM ${store.gmNames.join(", ") || "not listed"}. Sessions are a date and a trainer, the same way the ITS sheet records them.`
-            : "Upcoming training dates that are scheduled and still open."
+          lockedType === "crew"
+            ? "Crew Training only."
+            : lockedType === "development"
+              ? "Development activities for the selected date."
+              : store
+                ? `GM ${store.gmNames.join(", ") || "not listed"}. This schedule lists the training types you can open.`
+                : "This schedule lists the training types you can open."
         }
       />
       <div className="mb-4 max-w-xs">
@@ -76,12 +109,12 @@ export default async function SchedulePage({
         </Suspense>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <FilterSelect
           label="Dates"
           name="range"
           value={window.range}
-          basePath="/schedule"
+          basePath={path}
           query={current}
           clear={["date"]}
           options={[
@@ -100,7 +133,7 @@ export default async function SchedulePage({
             label="Restaurant"
             name="store"
             value={storeNumber}
-            basePath="/schedule"
+            basePath={path}
             query={current}
             clear={["trainer"]}
             options={[{ value: "", label: "All restaurants" }, ...data.stores.map((item) => ({ value: item.number, label: storeLabel(item.number) }))]}
@@ -110,7 +143,7 @@ export default async function SchedulePage({
           label="Trainer"
           name="trainer"
           value={trainerId}
-          basePath="/schedule"
+          basePath={path}
           query={current}
           options={[
             { value: "", label: "All qualified trainers" },
@@ -122,24 +155,35 @@ export default async function SchedulePage({
             ),
           ]}
         />
+        {lockedType ? null : (
+          <FilterSelect
+            label="Type"
+            name="type"
+            value={type}
+            basePath={path}
+            query={current}
+            options={typeOptions}
+          />
+        )}
         <FilterSelect
           label="List"
           name="tab"
           value={tab === "overdue" || tab === "done" ? tab : "scheduled"}
-          basePath="/schedule"
+          basePath={path}
           query={current}
           options={[
-            { value: "scheduled", label: `Scheduled ${upcoming.length}` },
-            { value: "overdue", label: `Overdue ${overdue.length}` },
-            { value: "done", label: `Done ${doneInRange.length}` },
+            { value: "scheduled", label: "Scheduled" },
+            { value: "overdue", label: "Overdue" },
+            { value: "done", label: "Completed" },
           ]}
         />
       </div>
       {window.range === "custom" ? (
-        <form action="/schedule" className="mt-3 flex flex-wrap items-end gap-2">
+        <form action={path} className="mt-3 flex flex-wrap items-end gap-2">
           {storeNumber ? <input type="hidden" name="store" value={storeNumber} /> : null}
           {trainerId ? <input type="hidden" name="trainer" value={trainerId} /> : null}
           {query ? <input type="hidden" name="q" value={query} /> : null}
+          {type && type !== "all" ? <input type="hidden" name="type" value={type} /> : null}
           <input type="hidden" name="tab" value={tab} />
           <input type="hidden" name="range" value="custom" />
           <label className="text-sm font-semibold">
@@ -159,10 +203,10 @@ export default async function SchedulePage({
       <div className="mt-5 flex items-center justify-between">
         <h2 className="font-display text-3xl">{formatMonth(data.month)}</h2>
         <div className="flex gap-2">
-          <Link className="rounded-full border border-line bg-card px-3 py-2 text-sm font-semibold" href={withParams("/schedule", current, { month: shiftMonth(data.month, -1), date: null })}>
+          <Link className="rounded-full border border-line bg-card px-3 py-2 text-sm font-semibold" href={withParams(path, current, { month: shiftMonth(data.month, -1), date: null })}>
             Previous
           </Link>
-          <Link className="rounded-full border border-line bg-card px-3 py-2 text-sm font-semibold" href={withParams("/schedule", current, { month: shiftMonth(data.month, 1), date: null })}>
+          <Link className="rounded-full border border-line bg-card px-3 py-2 text-sm font-semibold" href={withParams(path, current, { month: shiftMonth(data.month, 1), date: null })}>
             Next
           </Link>
         </div>
@@ -183,7 +227,7 @@ export default async function SchedulePage({
           return (
             <Link
               key={iso}
-              href={withParams("/schedule", current, { date: iso, range: "custom", from: iso, to: iso })}
+              href={withParams(path, current, { date: iso, range: "custom", from: iso, to: iso })}
               className={`flex min-h-14 flex-col items-center justify-center rounded-2xl border text-sm ${
                 isSelected ? "border-bark bg-bark text-white" : isToday ? "border-green-300 bg-green-100" : dayOverdue ? "border-red-300 bg-red-100" : "border-line bg-card"
               }`}
@@ -197,7 +241,7 @@ export default async function SchedulePage({
 
       <section className="mt-6">
         {tab === "overdue" ? (
-          <p className="text-sm text-ink/60">Dated before today and not done. The date menu does not change this list.</p>
+          <p className="text-sm text-ink/60">Dated before today and not completed. The date menu does not change this list.</p>
         ) : (
           <p className="text-sm text-ink/60">
             {formatShortDate(window.start)}
@@ -205,7 +249,7 @@ export default async function SchedulePage({
           </p>
         )}
         <h2 className="mt-4 font-display text-2xl">
-          {tab === "overdue" ? "Overdue" : tab === "done" ? "Done" : "Scheduled"}
+          {tab === "overdue" ? "Overdue" : tab === "done" ? "Completed" : "Scheduled"}
         </h2>
         <ScheduleGroups
           sessions={tab === "overdue" ? overdue : tab === "done" ? doneInRange : upcoming}

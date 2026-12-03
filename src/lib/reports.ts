@@ -11,6 +11,31 @@ import { activeTrainingPaths, onTrainingPaths, summarize, type TrainingPath } fr
 export const REPORTS = ["completion", "overdue", "trainers", "time", "path", "modules", "schedule", "development"] as const;
 export type ReportKind = (typeof REPORTS)[number];
 
+export function emptyTrainingExport(typeLabel: string, reportLabel: string) {
+  const headers = ["Restaurant", "Person", "Module", "Status", "Date"];
+  const filters = [`Type: ${typeLabel}`, "Modules: None yet"];
+  const csv = toCsv([headers]);
+  const bytes = renderReportPdf({
+    title: reportLabel,
+    restaurants: "None",
+    filters,
+    headers,
+    rows: [],
+  });
+  const slug = typeLabel.toLowerCase().replaceAll(" ", "-");
+  return {
+    title: reportLabel,
+    restaurants: "None",
+    filters,
+    headers,
+    rows: [] as string[][],
+    csv,
+    filename: `${slug}-report.csv`,
+    pdfFilename: `${slug}-report.pdf`,
+    bytes,
+  };
+}
+
 export type CompletionRow = {
   storeNumber: string;
   trainees: number;
@@ -710,7 +735,7 @@ export function reportCsv(kind: ReportKind, data: ReportData): { filename: strin
       return { filename: "time-to-complete.csv", csv: toCsv(rows) };
     }
     const rows = [
-      ["Restaurant", "Person", "Status", "Foundation Done", "Path Done"],
+      ["Restaurant", "Person", "Status", "Foundation Completed", "Path Completed"],
       ...peopleRows(data, (row) => row.inTimeWindow).map((row) => [row.storeNumber, row.person, row.statuses.join(", "), row.foundationDone, row.pathDone]),
     ];
     return { filename: "time-to-complete.csv", csv: toCsv(rows) };
@@ -776,14 +801,14 @@ const REPORT_TITLES: Record<ReportKind, string> = {
   development: "Development",
 };
 
-export function reportHeading(kind: ReportKind, data: ReportData) {
+export function reportHeading(kind: ReportKind, data: ReportData, typeLabel = "Crew Training") {
   const usesDates = kind === "overdue" || kind === "trainers" || kind === "time";
   const dateLine = !usesDates
     ? "Dates: Current Snapshot"
     : data.range === "all"
       ? "Dates: All Dates"
       : `Dates: ${data.start} to ${data.end}`;
-  const filters = [`Person: ${data.personLabel}`, `Position: ${data.position || "All Positions"}`];
+  const filters = [`Type: ${typeLabel}`, `Person: ${data.personLabel}`, `Position: ${data.position || "All Positions"}`];
   if (kind !== "path") filters.splice(1, 0, `Path: ${data.pathLabel}`);
   if (kind !== "development") filters.push(`Modules: ${data.moduleLabel}`);
   filters.push(`Status: ${data.statusLabel}`);
@@ -795,12 +820,12 @@ export function reportHeading(kind: ReportKind, data: ReportData) {
   };
 }
 
-export function reportPdf(kind: ReportKind, data: ReportData) {
+export function reportPdf(kind: ReportKind, data: ReportData, typeLabel = "Crew Training") {
   const table = reportCsv(kind, data);
   const parsed = parseCsv(table.csv);
   const headers = parsed[0] ?? [];
   const rows = parsed.slice(1);
-  const heading = reportHeading(kind, data);
+  const heading = reportHeading(kind, data, typeLabel);
   const bytes = renderReportPdf({
     title: heading.title,
     restaurants: heading.restaurants,
