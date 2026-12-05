@@ -1,10 +1,41 @@
+export type PdfSection = {
+  heading: string;
+  rows: string[][];
+};
+
 export type PdfReport = {
   title: string;
   restaurants: string;
   filters: string[];
   headers: string[];
   rows: string[][];
+  sections?: PdfSection[];
 };
+
+export function reportPdfSections(kind: string, headers: string[], rows: string[][]): PdfSection[] | undefined {
+  if (rows.length < 2) return undefined;
+  const restaurant = headers.indexOf("Restaurant");
+  const person = headers.indexOf("Person");
+  const trainer = headers.indexOf("Trainer");
+  const restaurants = distinct(rows, restaurant, kind === "development");
+  const people = distinct(rows, person);
+  const trainers = distinct(rows, trainer);
+  if (kind === "completion" || kind === "time" || kind === "path" || kind === "development") {
+    if (restaurants.size > 1) return groupRows(rows, restaurant, "Restaurant", kind === "development");
+    return undefined;
+  }
+  if (kind === "trainers") {
+    if (trainers.size > 1) return groupRows(rows, trainer, "Trainer", false, restaurants.size > 1 ? restaurant : -1);
+    if (restaurants.size <= 1 && people.size > 1) return groupRows(rows, person, "Person");
+    if (restaurants.size > 1) return groupRows(rows, restaurant, "Restaurant");
+    return undefined;
+  }
+  if (kind === "overdue" || kind === "modules" || kind === "schedule") {
+    if (restaurants.size > 1) return groupRows(rows, restaurant, "Restaurant");
+    if (people.size > 1) return groupRows(rows, person, "Person");
+  }
+  return undefined;
+}
 
 const PORTRAIT = { width: 612, height: 792 };
 const LANDSCAPE = { width: 792, height: 612 };
@@ -21,7 +52,7 @@ export function renderReportPdf(report: PdfReport, now = new Date()): Uint8Array
   const margin = 40;
   const footerY = 28;
   let fontSize = 9;
-  let page = neededWidth(report, fontSize) > PORTRAIT.width - margin * 2 || report.headers.length >= 7 ? LANDSCAPE : PORTRAIT;
+  const page = neededWidth(report, fontSize) > PORTRAIT.width - margin * 2 || report.headers.length >= 7 ? LANDSCAPE : PORTRAIT;
   if (neededWidth(report, fontSize) > page.width - margin * 2) fontSize = 8;
   const contentWidth = page.width - margin * 2;
   const titleSize = 18;
@@ -29,66 +60,62 @@ export function renderReportPdf(report: PdfReport, now = new Date()): Uint8Array
   const lineGap = 2;
   const cellPadX = 4;
   const cellPadY = 4;
-  const widths = columnWidths(report.headers, report.rows, contentWidth, fontSize);
+  const widthRows = report.rows.length ? report.rows : report.sections?.flatMap((section) => section.rows) ?? [];
+  const widths = columnWidths(report.headers, widthRows, contentWidth, fontSize);
   const headerLines = report.headers.map((header, index) => wrapText(header, widths[index] - cellPadX * 2, fontSize, true));
   const headerHeight = Math.max(...headerLines.map((lines) => lines.length), 1) * (fontSize + lineGap) + cellPadY * 2;
-  const bodyRows = report.rows.length
-    ? report.rows.map((row) =>
-        report.headers.map((_, index) => wrapText(row[index] ?? "", widths[index] - cellPadX * 2, fontSize, false)),
-      )
-    : [report.headers.map(() => ["None"])];
-  const rowHeights = bodyRows.map(
-    (row) => Math.max(...row.map((lines) => lines.length), 1) * (fontSize + lineGap) + cellPadY * 2,
-  );
 
   const pages: string[] = [];
-  let cursor = 0;
-  let pageIndex = 0;
-  while (cursor < bodyRows.length || pages.length === 0) {
-    const first = pageIndex === 0;
-    let y = page.height - margin;
-    const commands: string[] = [];
-    if (first) {
-      commands.push(text(margin, y - titleSize, report.title, titleSize, true, [0.25, 0.16, 0.13]));
-      y -= titleSize + 8;
-      commands.push(text(margin, y - metaSize, `Restaurants: ${report.restaurants}`, metaSize, false, [0.2, 0.14, 0.12]));
-      y -= metaSize + 4;
-      commands.push(text(margin, y - metaSize, `Generated: ${generatedOnLabel(now)} ET`, metaSize, false, [0.2, 0.14, 0.12]));
-      y -= metaSize + 4;
-      for (const filter of report.filters) {
-        commands.push(text(margin, y - metaSize, filter, metaSize, false, [0.33, 0.27, 0.24]));
-        y -= metaSize + 3;
+  const split = (report.sections ?? []).filter((section) => section.rows.length > 0);
+  const sections = split.length > 1 ? split : [{ heading: "", rows: report.rows }];
+  for (const section of sections) {
+    const lines = section.rows.length
+      ? section.rows.map((row) => report.headers.map((_, index) => wrapText(row[index] ?? "", widths[index] - cellPadX * 2, fontSize, false)))
+      : [report.headers.map(() => ["None"])];
+    const heights = lines.map((row) => Math.max(...row.map((cell) => cell.length), 1) * (fontSize + lineGap) + cellPadY * 2);
+    let cursor = 0;
+    let pageInSection = 0;
+    while (cursor < lines.length) {
+      const commands: string[] = [];
+      let y = page.height - margin;
+      const repeat = Boolean(section.heading) || pageInSection === 0;
+      if (repeat) {
+        commands.push(text(margin, y - titleSize, report.title, titleSize, true, [0.25, 0.16, 0.13]));
+        y -= titleSize + 8;
+        commands.push(text(margin, y - metaSize, `Restaurants: ${report.restaurants}`, metaSize, false, [0.2, 0.14, 0.12]));
+        y -= metaSize + 4;
+        commands.push(text(margin, y - metaSize, `Generated: ${generatedOnLabel(now)} ET`, metaSize, false, [0.2, 0.14, 0.12]));
+        y -= metaSize + 4;
+        for (const filter of report.filters) {
+          commands.push(text(margin, y - metaSize, filter, metaSize, false, [0.33, 0.27, 0.24]));
+          y -= metaSize + 3;
+        }
+        if (section.heading) {
+          y -= 4;
+          commands.push(text(margin, y - 13, section.heading, 13, true, [0.25, 0.16, 0.13]));
+          y -= 18;
+        }
+        y -= 8;
+      } else {
+        commands.push(text(margin, y - 11, report.title, 11, true, [0.25, 0.16, 0.13]));
+        y -= 20;
       }
-      y -= 8;
-    } else {
-      commands.push(text(margin, y - 11, report.title, 11, true, [0.25, 0.16, 0.13]));
-      y -= 20;
+      commands.push(...drawRow(margin, y, widths, headerLines, headerHeight, fontSize, true, cellPadX, cellPadY, lineGap));
+      y -= headerHeight;
+      let placed = 0;
+      while (cursor < lines.length && y - heights[cursor] >= footerY + 16) {
+        commands.push(...drawRow(margin, y, widths, lines[cursor], heights[cursor], fontSize, false, cellPadX, cellPadY, lineGap, cursor % 2 === 1));
+        y -= heights[cursor];
+        cursor += 1;
+        placed += 1;
+      }
+      if (placed === 0 && cursor < lines.length) {
+        commands.push(...drawRow(margin, y, widths, lines[cursor], heights[cursor], fontSize, false, cellPadX, cellPadY, lineGap, cursor % 2 === 1));
+        cursor += 1;
+      }
+      pages.push(commands.join("\n"));
+      pageInSection += 1;
     }
-    const tableTop = y;
-    commands.push(...drawRow(margin, tableTop, widths, headerLines, headerHeight, fontSize, true, cellPadX, cellPadY, lineGap));
-    y -= headerHeight;
-    while (cursor < bodyRows.length && y - rowHeights[cursor] >= footerY + 16) {
-      commands.push(
-        ...drawRow(
-          margin,
-          y,
-          widths,
-          bodyRows[cursor],
-          rowHeights[cursor],
-          fontSize,
-          false,
-          cellPadX,
-          cellPadY,
-          lineGap,
-          cursor % 2 === 1,
-        ),
-      );
-      y -= rowHeights[cursor];
-      cursor += 1;
-    }
-    pages.push(commands.join("\n"));
-    pageIndex += 1;
-    if (cursor >= bodyRows.length) break;
   }
 
   return buildPdf(pages, page.width, page.height, margin, footerY);
@@ -252,6 +279,41 @@ function buildPdf(pages: string[], width: number, height: number, margin: number
   for (const offset of offsets.slice(1)) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
   return new Uint8Array(Buffer.from(pdf, "utf8"));
+}
+
+function distinct(rows: string[][], index: number, development = false) {
+  if (index < 0) return new Set<string>();
+  return new Set(rows.map((row) => groupCell(row, index, development)).filter(Boolean));
+}
+
+function groupCell(row: string[], index: number, development: boolean) {
+  if (development && index === 0 && row[0] === "Store note") return row[1] ?? "";
+  return row[index] ?? "";
+}
+
+function groupRows(rows: string[][], index: number, label: string, development = false, extraIndex = -1) {
+  const groups = new Map<string, string[][]>();
+  const order: string[] = [];
+  for (const row of rows) {
+    const primary = groupCell(row, index, development) || "—";
+    const extra = extraIndex >= 0 ? row[extraIndex] || "—" : "";
+    const id = extra ? `${extra}\0${primary}` : primary;
+    if (!groups.has(id)) {
+      groups.set(id, []);
+      order.push(id);
+    }
+    groups.get(id)?.push(row);
+  }
+  if (order.length < 2) return undefined;
+  return order.map((id) => {
+    const split = id.split("\0");
+    const extra = split.length > 1 ? split[0] : "";
+    const primary = split.length > 1 ? split.slice(1).join("\0") : id;
+    return {
+      heading: extra ? `Restaurant: ${extra}, ${label}: ${primary}` : `${label}: ${primary}`,
+      rows: groups.get(id) ?? [],
+    };
+  });
 }
 
 function round(value: number) {

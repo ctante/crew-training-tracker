@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { access, allows, canSeeManyStores, isFullAdmin, visibleStoreNumbers } from "./access";
 import { parseCsv, toCsv } from "./csv";
-import { renderReportPdf } from "./pdf-report";
+import { renderReportPdf, reportPdfSections } from "./pdf-report";
 import { SECTION_TITLES, type SectionId } from "./constants";
 import { prisma } from "./db";
 import { mapJobTitle, onActiveRoster, visibleLinkedWhere } from "./employees";
@@ -897,6 +897,7 @@ export function reportPdf(kind: ReportKind, data: ReportData, typeLabel = "Crew 
     filters: heading.filters,
     headers,
     rows,
+    sections: reportPdfSections(kind, headers, rows),
   });
   return { filename: table.filename.replace(/\.csv$/, ".pdf"), bytes };
 }
