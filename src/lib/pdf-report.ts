@@ -1,10 +1,39 @@
+export type PdfSection = {
+  heading: string;
+  rows: string[][];
+};
+
+export type PdfRowGroup = {
+  restaurant: string;
+  position: string;
+  person: string;
+  note?: boolean;
+};
+
 export type PdfReport = {
   title: string;
   restaurants: string;
   filters: string[];
   headers: string[];
   rows: string[][];
+  sections?: PdfSection[];
 };
+
+type TaggedRow = PdfRowGroup & { row: string[]; index: number };
+
+export function reportPdfSections(headers: string[], rows: string[][], groups?: PdfRowGroup[]): PdfSection[] | undefined {
+  if (rows.length < 2) return undefined;
+  const tagged = tagRows(headers, rows, groups);
+  const body = tagged.filter((item) => !item.note);
+  const restaurants = new Set(tagged.map((item) => item.restaurant).filter(Boolean));
+  const positions = new Set(body.map((item) => item.position || "—"));
+  const people = new Set(body.map((item) => item.person || "—"));
+  if (restaurants.size <= 1 && positions.size <= 1 && people.size <= 1) return undefined;
+  const multiRestaurant = restaurants.size > 1;
+  const buckets = multiRestaurant ? cluster(tagged, (item) => item.restaurant || "—") : [tagged];
+  const sections = buckets.flatMap((bucket) => sectionizeRestaurant(bucket, multiRestaurant));
+  return sections.length > 1 ? sections : undefined;
+}
 
 const PORTRAIT = { width: 612, height: 792 };
 const LANDSCAPE = { width: 792, height: 612 };
@@ -21,7 +50,7 @@ export function renderReportPdf(report: PdfReport, now = new Date()): Uint8Array
   const margin = 40;
   const footerY = 28;
   let fontSize = 9;
-  let page = neededWidth(report, fontSize) > PORTRAIT.width - margin * 2 || report.headers.length >= 7 ? LANDSCAPE : PORTRAIT;
+  const page = neededWidth(report, fontSize) > PORTRAIT.width - margin * 2 || report.headers.length >= 7 ? LANDSCAPE : PORTRAIT;
   if (neededWidth(report, fontSize) > page.width - margin * 2) fontSize = 8;
   const contentWidth = page.width - margin * 2;
   const titleSize = 18;
@@ -29,66 +58,62 @@ export function renderReportPdf(report: PdfReport, now = new Date()): Uint8Array
   const lineGap = 2;
   const cellPadX = 4;
   const cellPadY = 4;
-  const widths = columnWidths(report.headers, report.rows, contentWidth, fontSize);
+  const widthRows = report.rows.length ? report.rows : report.sections?.flatMap((section) => section.rows) ?? [];
+  const widths = columnWidths(report.headers, widthRows, contentWidth, fontSize);
   const headerLines = report.headers.map((header, index) => wrapText(header, widths[index] - cellPadX * 2, fontSize, true));
   const headerHeight = Math.max(...headerLines.map((lines) => lines.length), 1) * (fontSize + lineGap) + cellPadY * 2;
-  const bodyRows = report.rows.length
-    ? report.rows.map((row) =>
-        report.headers.map((_, index) => wrapText(row[index] ?? "", widths[index] - cellPadX * 2, fontSize, false)),
-      )
-    : [report.headers.map(() => ["None"])];
-  const rowHeights = bodyRows.map(
-    (row) => Math.max(...row.map((lines) => lines.length), 1) * (fontSize + lineGap) + cellPadY * 2,
-  );
 
   const pages: string[] = [];
-  let cursor = 0;
-  let pageIndex = 0;
-  while (cursor < bodyRows.length || pages.length === 0) {
-    const first = pageIndex === 0;
-    let y = page.height - margin;
-    const commands: string[] = [];
-    if (first) {
-      commands.push(text(margin, y - titleSize, report.title, titleSize, true, [0.25, 0.16, 0.13]));
-      y -= titleSize + 8;
-      commands.push(text(margin, y - metaSize, `Restaurants: ${report.restaurants}`, metaSize, false, [0.2, 0.14, 0.12]));
-      y -= metaSize + 4;
-      commands.push(text(margin, y - metaSize, `Generated: ${generatedOnLabel(now)} ET`, metaSize, false, [0.2, 0.14, 0.12]));
-      y -= metaSize + 4;
-      for (const filter of report.filters) {
-        commands.push(text(margin, y - metaSize, filter, metaSize, false, [0.33, 0.27, 0.24]));
-        y -= metaSize + 3;
+  const split = (report.sections ?? []).filter((section) => section.rows.length > 0);
+  const sections = split.length > 1 ? split : [{ heading: "", rows: report.rows }];
+  for (const section of sections) {
+    const lines = section.rows.length
+      ? section.rows.map((row) => report.headers.map((_, index) => wrapText(row[index] ?? "", widths[index] - cellPadX * 2, fontSize, false)))
+      : [report.headers.map(() => ["None"])];
+    const heights = lines.map((row) => Math.max(...row.map((cell) => cell.length), 1) * (fontSize + lineGap) + cellPadY * 2);
+    let cursor = 0;
+    let pageInSection = 0;
+    while (cursor < lines.length) {
+      const commands: string[] = [];
+      let y = page.height - margin;
+      const repeat = Boolean(section.heading) || pageInSection === 0;
+      if (repeat) {
+        commands.push(text(margin, y - titleSize, report.title, titleSize, true, [0.25, 0.16, 0.13]));
+        y -= titleSize + 8;
+        commands.push(text(margin, y - metaSize, `Restaurants: ${report.restaurants}`, metaSize, false, [0.2, 0.14, 0.12]));
+        y -= metaSize + 4;
+        commands.push(text(margin, y - metaSize, `Generated: ${generatedOnLabel(now)} ET`, metaSize, false, [0.2, 0.14, 0.12]));
+        y -= metaSize + 4;
+        for (const filter of report.filters) {
+          commands.push(text(margin, y - metaSize, filter, metaSize, false, [0.33, 0.27, 0.24]));
+          y -= metaSize + 3;
+        }
+        if (section.heading) {
+          y -= 4;
+          commands.push(text(margin, y - 13, section.heading, 13, true, [0.25, 0.16, 0.13]));
+          y -= 18;
+        }
+        y -= 8;
+      } else {
+        commands.push(text(margin, y - 11, report.title, 11, true, [0.25, 0.16, 0.13]));
+        y -= 20;
       }
-      y -= 8;
-    } else {
-      commands.push(text(margin, y - 11, report.title, 11, true, [0.25, 0.16, 0.13]));
-      y -= 20;
+      commands.push(...drawRow(margin, y, widths, headerLines, headerHeight, fontSize, true, cellPadX, cellPadY, lineGap));
+      y -= headerHeight;
+      let placed = 0;
+      while (cursor < lines.length && y - heights[cursor] >= footerY + 16) {
+        commands.push(...drawRow(margin, y, widths, lines[cursor], heights[cursor], fontSize, false, cellPadX, cellPadY, lineGap, cursor % 2 === 1));
+        y -= heights[cursor];
+        cursor += 1;
+        placed += 1;
+      }
+      if (placed === 0 && cursor < lines.length) {
+        commands.push(...drawRow(margin, y, widths, lines[cursor], heights[cursor], fontSize, false, cellPadX, cellPadY, lineGap, cursor % 2 === 1));
+        cursor += 1;
+      }
+      pages.push(commands.join("\n"));
+      pageInSection += 1;
     }
-    const tableTop = y;
-    commands.push(...drawRow(margin, tableTop, widths, headerLines, headerHeight, fontSize, true, cellPadX, cellPadY, lineGap));
-    y -= headerHeight;
-    while (cursor < bodyRows.length && y - rowHeights[cursor] >= footerY + 16) {
-      commands.push(
-        ...drawRow(
-          margin,
-          y,
-          widths,
-          bodyRows[cursor],
-          rowHeights[cursor],
-          fontSize,
-          false,
-          cellPadX,
-          cellPadY,
-          lineGap,
-          cursor % 2 === 1,
-        ),
-      );
-      y -= rowHeights[cursor];
-      cursor += 1;
-    }
-    pages.push(commands.join("\n"));
-    pageIndex += 1;
-    if (cursor >= bodyRows.length) break;
   }
 
   return buildPdf(pages, page.width, page.height, margin, footerY);
@@ -252,6 +277,80 @@ function buildPdf(pages: string[], width: number, height: number, margin: number
   for (const offset of offsets.slice(1)) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
   return new Uint8Array(Buffer.from(pdf, "utf8"));
+}
+
+function tagRows(headers: string[], rows: string[][], groups?: PdfRowGroup[]): TaggedRow[] {
+  const useGroups = Boolean(groups && groups.length === rows.length);
+  const restaurantCol = headers.indexOf("Restaurant");
+  const positionCol = headers.indexOf("Position");
+  const personCol = headers.indexOf("Person");
+  return rows.map((row, index) => {
+    if (useGroups && groups) {
+      const group = groups[index];
+      return { row, index, restaurant: group.restaurant || "", position: group.position || "", person: group.person || "", note: Boolean(group.note) };
+    }
+    if (row[0] === "Store note") return { row, index, restaurant: row[1] || "", position: "", person: "", note: true };
+    return {
+      row,
+      index,
+      restaurant: restaurantCol >= 0 ? row[restaurantCol] || "" : "",
+      position: positionCol >= 0 ? row[positionCol] || "" : "",
+      person: personCol >= 0 ? row[personCol] || "" : "",
+      note: false,
+    };
+  });
+}
+
+function cluster<T>(items: T[], key: (item: T) => string) {
+  const order: string[] = [];
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const id = key(item);
+    if (!groups.has(id)) {
+      groups.set(id, []);
+      order.push(id);
+    }
+    groups.get(id)?.push(item);
+  }
+  return order.map((id) => groups.get(id) ?? []);
+}
+
+function sectionHeading(flags: { multiRestaurant: boolean; multiPosition: boolean; multiPerson: boolean; namePerson: boolean }, item: TaggedRow) {
+  const parts: string[] = [];
+  if (flags.multiRestaurant) parts.push(`Restaurant: ${item.restaurant || "—"}`);
+  if (flags.multiPosition) parts.push(`Position: ${item.position || "—"}`);
+  if (flags.multiPerson || flags.namePerson) parts.push(`Person: ${item.person || "—"}`);
+  return parts.join(", ");
+}
+
+function noteHeading(multiRestaurant: boolean, item: TaggedRow) {
+  return [multiRestaurant ? `Restaurant: ${item.restaurant || "—"}` : "", "Store note"].filter(Boolean).join(", ");
+}
+
+function sectionizePeople(body: TaggedRow[], notes: TaggedRow[], flags: { multiRestaurant: boolean; multiPosition: boolean }): PdfSection[] {
+  const multiPerson = new Set(body.map((item) => item.person || "—")).size > 1;
+  if (!multiPerson) {
+    const combined = [...body, ...notes].sort((a, b) => a.index - b.index);
+    if (!combined.length) return [];
+    const namePerson = body.length > 0 && notes.length === 0 && (flags.multiRestaurant || flags.multiPosition);
+    return [{ heading: sectionHeading({ ...flags, multiPerson: false, namePerson }, body[0] ?? combined[0]), rows: combined.map((item) => item.row) }];
+  }
+  const sections = cluster(body, (item) => item.person || "—").map((bucket) => ({
+    heading: sectionHeading({ ...flags, multiPerson: true, namePerson: false }, bucket[0]),
+    rows: bucket.map((item) => item.row),
+  }));
+  if (notes.length) sections.push({ heading: noteHeading(flags.multiRestaurant, notes[0]), rows: notes.map((item) => item.row) });
+  return sections;
+}
+
+function sectionizeRestaurant(items: TaggedRow[], multiRestaurant: boolean): PdfSection[] {
+  const notes = items.filter((item) => item.note);
+  const body = items.filter((item) => !item.note);
+  const multiPosition = new Set(body.map((item) => item.position || "—")).size > 1;
+  if (!multiPosition) return sectionizePeople(body, notes, { multiRestaurant, multiPosition });
+  const sections = cluster(body, (item) => item.position || "—").flatMap((bucket) => sectionizePeople(bucket, [], { multiRestaurant, multiPosition }));
+  if (notes.length) sections.push({ heading: noteHeading(multiRestaurant, notes[0]), rows: notes.map((item) => item.row) });
+  return sections;
 }
 
 function round(value: number) {

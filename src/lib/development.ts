@@ -3,7 +3,7 @@ import sheet from "./development-sheet.json";
 import { access, allows, assertPermission, isFullAdmin, seesStoreId, visibleStoreNumbers, type Access } from "./access";
 import { canonicalTrainerPosition, compareTrainers, developmentPosition } from "./constants";
 import { parseCsv, toCsv } from "./csv";
-import { renderReportPdf } from "./pdf-report";
+import { renderReportPdf, reportPdfSections } from "./pdf-report";
 import { listDate } from "./reports";
 import { prisma } from "./db";
 import {
@@ -702,12 +702,15 @@ function requestedStoreList(stores: string[] | undefined) {
 
 export function developmentPdf(file: { csv: string; filename: string; restaurants: string; filters: string[] }) {
   const parsed = parseCsv(file.csv);
+  const headers = parsed[0] ?? [];
+  const rows = parsed.slice(1);
   const bytes = renderReportPdf({
     title: "Development",
     restaurants: file.restaurants,
     filters: file.filters,
-    headers: parsed[0] ?? [],
-    rows: parsed.slice(1),
+    headers,
+    rows,
+    sections: reportPdfSections(headers, rows),
   });
   return { filename: file.filename.replace(/\.csv$/, ".pdf"), bytes };
 }
