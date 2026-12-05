@@ -693,6 +693,7 @@ export async function developmentCsv(filters: {
       filters.includeEmpty ? "Rows: Everyone" : "Rows: With Work",
       `Status: ${!filters.statuses ? "All Statuses" : filters.statuses.length === 0 ? "No Statuses" : filters.statuses.join(", ")}`,
     ],
+    splitPeople: (filters.staffIds?.length ?? 0) >= 2,
   };
 }
 
@@ -700,7 +701,7 @@ function requestedStoreList(stores: string[] | undefined) {
   return Boolean(stores && stores.length > 0);
 }
 
-export function developmentPdf(file: { csv: string; filename: string; restaurants: string; filters: string[] }) {
+export function developmentPdf(file: { csv: string; filename: string; restaurants: string; filters: string[]; splitPeople?: boolean }) {
   const parsed = parseCsv(file.csv);
   const headers = parsed[0] ?? [];
   const rows = parsed.slice(1);
@@ -710,7 +711,7 @@ export function developmentPdf(file: { csv: string; filename: string; restaurant
     filters: file.filters,
     headers,
     rows,
-    sections: reportPdfSections(headers, rows),
+    sections: reportPdfSections(headers, rows, { splitPeople: file.splitPeople }),
   });
   return { filename: file.filename.replace(/\.csv$/, ".pdf"), bytes };
 }

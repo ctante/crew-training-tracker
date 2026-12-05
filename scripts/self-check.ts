@@ -177,6 +177,43 @@ async function main() {
     ]),
     undefined,
   );
+  const pickedPeople = { splitPeople: true };
+  assert.deepEqual(
+    reportPdfSections(completionHeaders, [
+      ["05207", "Ada Lane", "Completed", "Nov 2, 2026"],
+      ["05207", "Bea Lane", "In Progress", "In progress"],
+    ], pickedPeople)?.map((section) => section.heading),
+    ["Person: Ada Lane", "Person: Bea Lane"],
+  );
+  assert.deepEqual(
+    reportPdfSections(moduleHeaders, [
+      ["05207", "Ada Lane", "Food Safety", "Completed"],
+      ["05207", "Ada Lane", "Fries", "Not Completed"],
+      ["05207", "Bea Lane", "Food Safety", "Completed"],
+      ["07276", "Bea Lane", "Fries", "Completed"],
+    ], pickedPeople)?.map((section) => section.heading),
+    [
+      "Restaurant: 05207, Person: Ada Lane, Module: Food Safety",
+      "Restaurant: 05207, Person: Ada Lane, Module: Fries",
+      "Restaurant: 05207, Person: Bea Lane, Module: Food Safety",
+      "Restaurant: 07276, Person: Bea Lane, Module: Fries",
+    ],
+  );
+  const pickedTrainers = reportPdfSections(["Restaurant", "Trainer", "Person", "Module"], [
+    ["05207", "Ann Coach", "Ada Lane", "Food Safety"],
+    ["05207", "Bo Coach", "Ada Lane", "Fries"],
+    ["05207", "Ann Coach", "Bea Lane", "Fries"],
+  ], pickedPeople);
+  assert.deepEqual(pickedTrainers?.map((section) => section.heading), ["Person: Ada Lane, Module: Food Safety", "Person: Ada Lane, Module: Fries", "Person: Bea Lane, Module: Fries"]);
+  assert.equal(pickedTrainers?.[2].rows.length, 1);
+  const pickedDevelopment = reportPdfSections(["Restaurant", "Person", "Position"], [
+    ["05207", "Ada Lane", "Crew Person"],
+    ["05207", "Bea Lane", "Shift Manager"],
+    ["Store note", "05207", ""],
+  ], pickedPeople);
+  assert.deepEqual(pickedDevelopment?.map((section) => section.heading), ["Person: Ada Lane", "Person: Bea Lane"]);
+  assert.equal(pickedDevelopment?.[1].rows.at(-1)?.[0], "Store note");
+  assert.equal(pickedDevelopment?.some((section) => section.heading.includes("Store note")), false);
   const paged = Buffer.from(
     renderReportPdf({
       title: "Completion",
