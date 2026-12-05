@@ -19,20 +19,19 @@ export type PdfReport = {
   sections?: PdfSection[];
 };
 
-type TaggedRow = PdfRowGroup & { row: string[]; index: number };
+type TaggedRow = { row: string[]; index: number; restaurant: string; module: string; note: boolean };
 
-export function reportPdfSections(headers: string[], rows: string[][], groups?: PdfRowGroup[]): PdfSection[] | undefined {
+export function reportPdfSections(headers: string[], rows: string[][]): PdfSection[] | undefined {
   if (rows.length < 2) return undefined;
-  const tagged = tagRows(headers, rows, groups);
-  const body = tagged.filter((item) => !item.note);
+  const moduleCol = headers.indexOf("Module");
+  const tagged = tagRows(headers, rows, moduleCol);
   const restaurants = new Set(tagged.map((item) => item.restaurant).filter(Boolean));
-  const positions = new Set(body.map((item) => item.position || "—"));
-  const people = new Set(body.map((item) => item.person || "—"));
-  if (restaurants.size <= 1 && positions.size <= 1 && people.size <= 1) return undefined;
+  const modules = new Set(tagged.filter((item) => moduleCol >= 0 && !item.note).map((item) => item.module || "—"));
   const multiRestaurant = restaurants.size > 1;
+  if (!multiRestaurant && modules.size <= 1) return undefined;
   const buckets = multiRestaurant ? cluster(tagged, (item) => item.restaurant || "—") : [tagged];
-  const sections = buckets.flatMap((bucket) => sectionizeRestaurant(bucket, multiRestaurant));
-  return sections.length > 1 ? sections : undefined;
+  const sections = buckets.flatMap((bucket) => sectionizeRestaurant(bucket, multiRestaurant, moduleCol >= 0));
+  return sections.filter((section) => section.rows.length > 0).length > 1 ? sections.filter((section) => section.rows.length > 0) : undefined;
 }
 
 const PORTRAIT = { width: 612, height: 792 };
@@ -279,23 +278,15 @@ function buildPdf(pages: string[], width: number, height: number, margin: number
   return new Uint8Array(Buffer.from(pdf, "utf8"));
 }
 
-function tagRows(headers: string[], rows: string[][], groups?: PdfRowGroup[]): TaggedRow[] {
-  const useGroups = Boolean(groups && groups.length === rows.length);
+function tagRows(headers: string[], rows: string[][], moduleCol: number): TaggedRow[] {
   const restaurantCol = headers.indexOf("Restaurant");
-  const positionCol = headers.indexOf("Position");
-  const personCol = headers.indexOf("Person");
   return rows.map((row, index) => {
-    if (useGroups && groups) {
-      const group = groups[index];
-      return { row, index, restaurant: group.restaurant || "", position: group.position || "", person: group.person || "", note: Boolean(group.note) };
-    }
-    if (row[0] === "Store note") return { row, index, restaurant: row[1] || "", position: "", person: "", note: true };
+    if (row[0] === "Store note") return { row, index, restaurant: row[1] || "", module: "", note: true };
     return {
       row,
       index,
       restaurant: restaurantCol >= 0 ? row[restaurantCol] || "" : "",
-      position: positionCol >= 0 ? row[positionCol] || "" : "",
-      person: personCol >= 0 ? row[personCol] || "" : "",
+      module: moduleCol >= 0 ? row[moduleCol] || "" : "",
       note: false,
     };
   });
@@ -315,41 +306,29 @@ function cluster<T>(items: T[], key: (item: T) => string) {
   return order.map((id) => groups.get(id) ?? []);
 }
 
-function sectionHeading(flags: { multiRestaurant: boolean; multiPosition: boolean; multiPerson: boolean; namePerson: boolean }, item: TaggedRow) {
-  const parts: string[] = [];
-  if (flags.multiRestaurant) parts.push(`Restaurant: ${item.restaurant || "—"}`);
-  if (flags.multiPosition) parts.push(`Position: ${item.position || "—"}`);
-  if (flags.multiPerson || flags.namePerson) parts.push(`Person: ${item.person || "—"}`);
-  return parts.join(", ");
+function moduleLabel(item: TaggedRow) {
+  return item.module ? `Module: ${item.module}` : "";
 }
 
-function noteHeading(multiRestaurant: boolean, item: TaggedRow) {
-  return [multiRestaurant ? `Restaurant: ${item.restaurant || "—"}` : "", "Store note"].filter(Boolean).join(", ");
-}
-
-function sectionizePeople(body: TaggedRow[], notes: TaggedRow[], flags: { multiRestaurant: boolean; multiPosition: boolean }): PdfSection[] {
-  const multiPerson = new Set(body.map((item) => item.person || "—")).size > 1;
-  if (!multiPerson) {
-    const combined = [...body, ...notes].sort((a, b) => a.index - b.index);
-    if (!combined.length) return [];
-    const namePerson = body.length > 0 && notes.length === 0 && (flags.multiRestaurant || flags.multiPosition);
-    return [{ heading: sectionHeading({ ...flags, multiPerson: false, namePerson }, body[0] ?? combined[0]), rows: combined.map((item) => item.row) }];
+function sectionizeRestaurant(items: TaggedRow[], multiRestaurant: boolean, hasModule: boolean): PdfSection[] {
+  const restaurant = `Restaurant: ${items[0]?.restaurant || "—"}`;
+  if (!hasModule) {
+    if (!multiRestaurant) return [];
+    return [{ heading: restaurant, rows: items.map((item) => item.row) }];
   }
-  const sections = cluster(body, (item) => item.person || "—").map((bucket) => ({
-    heading: sectionHeading({ ...flags, multiPerson: true, namePerson: false }, bucket[0]),
-    rows: bucket.map((item) => item.row),
-  }));
-  if (notes.length) sections.push({ heading: noteHeading(flags.multiRestaurant, notes[0]), rows: notes.map((item) => item.row) });
-  return sections;
-}
-
-function sectionizeRestaurant(items: TaggedRow[], multiRestaurant: boolean): PdfSection[] {
   const notes = items.filter((item) => item.note);
   const body = items.filter((item) => !item.note);
-  const multiPosition = new Set(body.map((item) => item.position || "—")).size > 1;
-  if (!multiPosition) return sectionizePeople(body, notes, { multiRestaurant, multiPosition });
-  const sections = cluster(body, (item) => item.position || "—").flatMap((bucket) => sectionizePeople(bucket, [], { multiRestaurant, multiPosition }));
-  if (notes.length) sections.push({ heading: noteHeading(multiRestaurant, notes[0]), rows: notes.map((item) => item.row) });
+  const moduleNames = new Set(body.map((item) => item.module || "—"));
+  if (moduleNames.size <= 1) {
+    if (!multiRestaurant) return [];
+    const moduleName = body.length === 0 ? "" : moduleLabel(body[0]);
+    return [{ heading: [restaurant, moduleName].filter(Boolean).join(", "), rows: items.map((item) => item.row) }];
+  }
+  const sections = cluster(body, (item) => item.module || "—").map((bucket) => ({
+    heading: [multiRestaurant ? restaurant : "", moduleLabel(bucket[0]) || "Module: —"].filter(Boolean).join(", "),
+    rows: bucket.map((item) => item.row),
+  }));
+  if (notes.length && sections.length) sections[0].rows = [...sections[0].rows, ...notes.map((item) => item.row)];
   return sections;
 }
 
