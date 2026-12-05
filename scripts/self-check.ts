@@ -108,60 +108,41 @@ async function main() {
     ["05207", "Ada Lane", "Completed", "Nov 2, 2026"],
     ["07276", "Bea Lane", "In Progress", "In progress"],
   ];
-  const completionSections = reportPdfSections(completionHeaders, completionRows, [
-    { restaurant: "05207", position: "Crew Person", person: "Ada Lane" },
-    { restaurant: "07276", position: "Crew Person", person: "Bea Lane" },
+  const completionSections = reportPdfSections(completionHeaders, completionRows);
+  assert.deepEqual(completionSections?.map((section) => section.heading), ["Restaurant: 05207", "Restaurant: 07276"]);
+  assert.equal(
+    reportPdfSections(completionHeaders, [
+      ["05207", "Ada Lane", "Completed", "Nov 2, 2026"],
+      ["05207", "Bea Lane", "In Progress", "In progress"],
+    ]),
+    undefined,
+  );
+  const moduleHeaders = ["Restaurant", "Person", "Module", "Status"];
+  const moduleSections = reportPdfSections(moduleHeaders, [
+    ["05207", "Ada Lane", "Food Safety", "Completed"],
+    ["05207", "Bea Lane", "Food Safety", "Completed"],
+    ["05207", "Ada Lane", "Fries", "Not Completed"],
+    ["07276", "Cal Lane", "Food Safety", "Completed"],
   ]);
-  assert.deepEqual(completionSections?.map((section) => section.heading), ["Restaurant: 05207, Person: Ada Lane", "Restaurant: 07276, Person: Bea Lane"]);
+  assert.deepEqual(moduleSections?.map((section) => section.heading), [
+    "Restaurant: 05207, Module: Food Safety",
+    "Restaurant: 05207, Module: Fries",
+    "Restaurant: 07276, Module: Food Safety",
+  ]);
+  assert.equal(moduleSections?.[0].rows.length, 2);
   assert.deepEqual(
-    reportPdfSections(completionHeaders, [
-      ["05207", "Ada Lane", "Completed", "Nov 2, 2026"],
-      ["05207", "Bea Lane", "In Progress", "In progress"],
-    ], [
-      { restaurant: "05207", position: "Crew Person", person: "Ada Lane" },
-      { restaurant: "05207", position: "Crew Person", person: "Bea Lane" },
+    reportPdfSections(["Module", "Status", "Date"], [
+      ["Food Safety", "Completed", "Nov 2, 2026"],
+      ["Fries", "Not Completed", "Not completed"],
     ])?.map((section) => section.heading),
-    ["Person: Ada Lane", "Person: Bea Lane"],
+    ["Module: Food Safety", "Module: Fries"],
   );
-  assert.deepEqual(
-    reportPdfSections(completionHeaders, [
-      ["05207", "Ada Lane", "Completed", "Nov 2, 2026"],
-      ["05207", "Bea Lane", "In Progress", "In progress"],
-    ], [
-      { restaurant: "05207", position: "Crew Person", person: "Ada Lane" },
-      { restaurant: "05207", position: "Shift Manager", person: "Bea Lane" },
-    ])?.map((section) => section.heading),
-    ["Position: Crew Person, Person: Ada Lane", "Position: Shift Manager, Person: Bea Lane"],
-  );
-  assert.deepEqual(
-    reportPdfSections(completionHeaders, [
-      ["05207", "Ada Lane", "Completed"],
-      ["05207", "Cal Lane", "Completed"],
-      ["07276", "Bea Lane", "In Progress"],
-      ["07276", "Dee Lane", "In Progress"],
-    ], [
-      { restaurant: "05207", position: "Crew Person", person: "Ada Lane" },
-      { restaurant: "05207", position: "Shift Manager", person: "Cal Lane" },
-      { restaurant: "07276", position: "Crew Person", person: "Bea Lane" },
-      { restaurant: "07276", position: "Crew Person", person: "Dee Lane" },
-    ])?.map((section) => section.heading),
-    [
-      "Restaurant: 05207, Position: Crew Person, Person: Ada Lane",
-      "Restaurant: 05207, Position: Shift Manager, Person: Cal Lane",
-      "Restaurant: 07276, Person: Bea Lane",
-      "Restaurant: 07276, Person: Dee Lane",
-    ],
-  );
+  const singleHeaders = ["Module", "Status", "Date"];
   const singleRows = [
     ["Food Safety", "Completed", "Nov 2, 2026"],
-    ["Fries", "Not Completed", "Not completed"],
+    ["Food Safety", "Completed", "Nov 3, 2026"],
   ];
-  const singleHeaders = ["Module", "Status", "Date"];
-  const singleGroups = [
-    { restaurant: "05207", position: "Crew Person", person: "Ada Lane" },
-    { restaurant: "05207", position: "Crew Person", person: "Ada Lane" },
-  ];
-  assert.equal(reportPdfSections(singleHeaders, singleRows, singleGroups), undefined);
+  assert.equal(reportPdfSections(singleHeaders, singleRows), undefined);
   const singleReport = {
     title: "Overdue",
     restaurants: "05207",
@@ -170,39 +151,28 @@ async function main() {
     rows: singleRows,
   };
   assert.equal(
-    Buffer.from(renderReportPdf({ ...singleReport, sections: reportPdfSections(singleHeaders, singleRows, singleGroups) })).toString("latin1"),
+    Buffer.from(renderReportPdf({ ...singleReport, sections: reportPdfSections(singleHeaders, singleRows) })).toString("latin1"),
     Buffer.from(renderReportPdf(singleReport)).toString("latin1"),
   );
-  assert.deepEqual(
-    reportPdfSections(["Restaurant", "Trainer", "Person", "Module"], [
-      ["05207", "Ann Coach", "Ada Lane", "Food Safety"],
-      ["05207", "Bo Coach", "Ada Lane", "Fries"],
-      ["05207", "Ann Coach", "Bea Lane", "Fries"],
-    ], [
-      { restaurant: "05207", position: "Crew Person", person: "Ada Lane" },
-      { restaurant: "05207", position: "Crew Person", person: "Ada Lane" },
-      { restaurant: "05207", position: "Crew Person", person: "Bea Lane" },
-    ])?.map((section) => section.heading),
-    ["Person: Ada Lane", "Person: Bea Lane"],
-  );
+  const trainerSections = reportPdfSections(["Restaurant", "Trainer", "Person", "Module"], [
+    ["05207", "Ann Coach", "Ada Lane", "Food Safety"],
+    ["05207", "Bo Coach", "Ada Lane", "Fries"],
+    ["05207", "Ann Coach", "Bea Lane", "Fries"],
+  ]);
+  assert.deepEqual(trainerSections?.map((section) => section.heading), ["Module: Food Safety", "Module: Fries"]);
+  assert.equal(trainerSections?.[1].rows.length, 2);
   const developmentSections = reportPdfSections(["Restaurant", "Person", "Position"], [
     ["05207", "Ada Lane", "Crew Person"],
     ["Store note", "05207", ""],
     ["07276", "Bea Lane", "Shift Manager"],
   ]);
-  assert.deepEqual(developmentSections?.map((section) => section.heading), ["Restaurant: 05207", "Restaurant: 07276, Person: Bea Lane"]);
+  assert.deepEqual(developmentSections?.map((section) => section.heading), ["Restaurant: 05207", "Restaurant: 07276"]);
   assert.equal(developmentSections?.[0].rows.length, 2);
-  assert.deepEqual(
-    reportPdfSections(["Restaurant", "Person", "Position"], [
-      ["05207", "Ada Lane", "Crew Person"],
-      ["05207", "Bea Lane", "Shift Manager"],
-      ["Store note", "05207", ""],
-    ])?.map((section) => section.heading),
-    ["Position: Crew Person, Person: Ada Lane", "Position: Shift Manager, Person: Bea Lane", "Store note"],
-  );
+  assert.equal(developmentSections?.[0].rows[1]?.[0], "Store note");
   assert.equal(
     reportPdfSections(["Restaurant", "Person", "Position"], [
       ["05207", "Ada Lane", "Crew Person"],
+      ["05207", "Bea Lane", "Shift Manager"],
       ["Store note", "05207", ""],
     ]),
     undefined,
@@ -220,8 +190,9 @@ async function main() {
       sections: completionSections,
     }),
   ).toString("latin1");
-  assert.ok(paged.includes("(Restaurant: 05207, Person: Ada Lane)"));
-  assert.ok(paged.includes("(Restaurant: 07276, Person: Bea Lane)"));
+  assert.ok(paged.includes("(Restaurant: 05207)"));
+  assert.ok(paged.includes("(Restaurant: 07276)"));
+  assert.equal(paged.includes("(Person:"), false);
   assert.ok(paged.includes("(Page 1 of 2)"));
   assert.ok(paged.includes("(Page 2 of 2)"));
   assert.equal(paged.includes("(Page 3 of "), false);
