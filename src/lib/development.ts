@@ -710,7 +710,7 @@ export function developmentPdf(file: { csv: string; filename: string; restaurant
     filters: file.filters,
     headers,
     rows,
-    sections: reportPdfSections("development", headers, rows),
+    sections: reportPdfSections(headers, rows),
   });
   return { filename: file.filename.replace(/\.csv$/, ".pdf"), bytes };
 }

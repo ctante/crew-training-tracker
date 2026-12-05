@@ -3,6 +3,13 @@ export type PdfSection = {
   rows: string[][];
 };
 
+export type PdfRowGroup = {
+  restaurant: string;
+  position: string;
+  person: string;
+  note?: boolean;
+};
+
 export type PdfReport = {
   title: string;
   restaurants: string;
@@ -12,29 +19,20 @@ export type PdfReport = {
   sections?: PdfSection[];
 };
 
-export function reportPdfSections(kind: string, headers: string[], rows: string[][]): PdfSection[] | undefined {
+type TaggedRow = PdfRowGroup & { row: string[]; index: number };
+
+export function reportPdfSections(headers: string[], rows: string[][], groups?: PdfRowGroup[]): PdfSection[] | undefined {
   if (rows.length < 2) return undefined;
-  const restaurant = headers.indexOf("Restaurant");
-  const person = headers.indexOf("Person");
-  const trainer = headers.indexOf("Trainer");
-  const restaurants = distinct(rows, restaurant, kind === "development");
-  const people = distinct(rows, person);
-  const trainers = distinct(rows, trainer);
-  if (kind === "completion" || kind === "time" || kind === "path" || kind === "development") {
-    if (restaurants.size > 1) return groupRows(rows, restaurant, "Restaurant", kind === "development");
-    return undefined;
-  }
-  if (kind === "trainers") {
-    if (trainers.size > 1) return groupRows(rows, trainer, "Trainer", false, restaurants.size > 1 ? restaurant : -1);
-    if (restaurants.size <= 1 && people.size > 1) return groupRows(rows, person, "Person");
-    if (restaurants.size > 1) return groupRows(rows, restaurant, "Restaurant");
-    return undefined;
-  }
-  if (kind === "overdue" || kind === "modules" || kind === "schedule") {
-    if (restaurants.size > 1) return groupRows(rows, restaurant, "Restaurant");
-    if (people.size > 1) return groupRows(rows, person, "Person");
-  }
-  return undefined;
+  const tagged = tagRows(headers, rows, groups);
+  const body = tagged.filter((item) => !item.note);
+  const restaurants = new Set(tagged.map((item) => item.restaurant).filter(Boolean));
+  const positions = new Set(body.map((item) => item.position || "—"));
+  const people = new Set(body.map((item) => item.person || "—"));
+  if (restaurants.size <= 1 && positions.size <= 1 && people.size <= 1) return undefined;
+  const multiRestaurant = restaurants.size > 1;
+  const buckets = multiRestaurant ? cluster(tagged, (item) => item.restaurant || "—") : [tagged];
+  const sections = buckets.flatMap((bucket) => sectionizeRestaurant(bucket, multiRestaurant));
+  return sections.length > 1 ? sections : undefined;
 }
 
 const PORTRAIT = { width: 612, height: 792 };
@@ -281,39 +279,78 @@ function buildPdf(pages: string[], width: number, height: number, margin: number
   return new Uint8Array(Buffer.from(pdf, "utf8"));
 }
 
-function distinct(rows: string[][], index: number, development = false) {
-  if (index < 0) return new Set<string>();
-  return new Set(rows.map((row) => groupCell(row, index, development)).filter(Boolean));
+function tagRows(headers: string[], rows: string[][], groups?: PdfRowGroup[]): TaggedRow[] {
+  const useGroups = Boolean(groups && groups.length === rows.length);
+  const restaurantCol = headers.indexOf("Restaurant");
+  const positionCol = headers.indexOf("Position");
+  const personCol = headers.indexOf("Person");
+  return rows.map((row, index) => {
+    if (useGroups && groups) {
+      const group = groups[index];
+      return { row, index, restaurant: group.restaurant || "", position: group.position || "", person: group.person || "", note: Boolean(group.note) };
+    }
+    if (row[0] === "Store note") return { row, index, restaurant: row[1] || "", position: "", person: "", note: true };
+    return {
+      row,
+      index,
+      restaurant: restaurantCol >= 0 ? row[restaurantCol] || "" : "",
+      position: positionCol >= 0 ? row[positionCol] || "" : "",
+      person: personCol >= 0 ? row[personCol] || "" : "",
+      note: false,
+    };
+  });
 }
 
-function groupCell(row: string[], index: number, development: boolean) {
-  if (development && index === 0 && row[0] === "Store note") return row[1] ?? "";
-  return row[index] ?? "";
-}
-
-function groupRows(rows: string[][], index: number, label: string, development = false, extraIndex = -1) {
-  const groups = new Map<string, string[][]>();
+function cluster<T>(items: T[], key: (item: T) => string) {
   const order: string[] = [];
-  for (const row of rows) {
-    const primary = groupCell(row, index, development) || "—";
-    const extra = extraIndex >= 0 ? row[extraIndex] || "—" : "";
-    const id = extra ? `${extra}\0${primary}` : primary;
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const id = key(item);
     if (!groups.has(id)) {
       groups.set(id, []);
       order.push(id);
     }
-    groups.get(id)?.push(row);
+    groups.get(id)?.push(item);
   }
-  if (order.length < 2) return undefined;
-  return order.map((id) => {
-    const split = id.split("\0");
-    const extra = split.length > 1 ? split[0] : "";
-    const primary = split.length > 1 ? split.slice(1).join("\0") : id;
-    return {
-      heading: extra ? `Restaurant: ${extra}, ${label}: ${primary}` : `${label}: ${primary}`,
-      rows: groups.get(id) ?? [],
-    };
-  });
+  return order.map((id) => groups.get(id) ?? []);
+}
+
+function sectionHeading(flags: { multiRestaurant: boolean; multiPosition: boolean; multiPerson: boolean; namePerson: boolean }, item: TaggedRow) {
+  const parts: string[] = [];
+  if (flags.multiRestaurant) parts.push(`Restaurant: ${item.restaurant || "—"}`);
+  if (flags.multiPosition) parts.push(`Position: ${item.position || "—"}`);
+  if (flags.multiPerson || flags.namePerson) parts.push(`Person: ${item.person || "—"}`);
+  return parts.join(", ");
+}
+
+function noteHeading(multiRestaurant: boolean, item: TaggedRow) {
+  return [multiRestaurant ? `Restaurant: ${item.restaurant || "—"}` : "", "Store note"].filter(Boolean).join(", ");
+}
+
+function sectionizePeople(body: TaggedRow[], notes: TaggedRow[], flags: { multiRestaurant: boolean; multiPosition: boolean }): PdfSection[] {
+  const multiPerson = new Set(body.map((item) => item.person || "—")).size > 1;
+  if (!multiPerson) {
+    const combined = [...body, ...notes].sort((a, b) => a.index - b.index);
+    if (!combined.length) return [];
+    const namePerson = body.length > 0 && notes.length === 0 && (flags.multiRestaurant || flags.multiPosition);
+    return [{ heading: sectionHeading({ ...flags, multiPerson: false, namePerson }, body[0] ?? combined[0]), rows: combined.map((item) => item.row) }];
+  }
+  const sections = cluster(body, (item) => item.person || "—").map((bucket) => ({
+    heading: sectionHeading({ ...flags, multiPerson: true, namePerson: false }, bucket[0]),
+    rows: bucket.map((item) => item.row),
+  }));
+  if (notes.length) sections.push({ heading: noteHeading(flags.multiRestaurant, notes[0]), rows: notes.map((item) => item.row) });
+  return sections;
+}
+
+function sectionizeRestaurant(items: TaggedRow[], multiRestaurant: boolean): PdfSection[] {
+  const notes = items.filter((item) => item.note);
+  const body = items.filter((item) => !item.note);
+  const multiPosition = new Set(body.map((item) => item.position || "—")).size > 1;
+  if (!multiPosition) return sectionizePeople(body, notes, { multiRestaurant, multiPosition });
+  const sections = cluster(body, (item) => item.position || "—").flatMap((bucket) => sectionizePeople(bucket, [], { multiRestaurant, multiPosition }));
+  if (notes.length) sections.push({ heading: noteHeading(multiRestaurant, notes[0]), rows: notes.map((item) => item.row) });
+  return sections;
 }
 
 function round(value: number) {

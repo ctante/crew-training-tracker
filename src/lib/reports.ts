@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { access, allows, canSeeManyStores, isFullAdmin, visibleStoreNumbers } from "./access";
 import { parseCsv, toCsv } from "./csv";
-import { renderReportPdf, reportPdfSections } from "./pdf-report";
+import { renderReportPdf, reportPdfSections, type PdfRowGroup } from "./pdf-report";
 import { SECTION_TITLES, type SectionId } from "./constants";
 import { prisma } from "./db";
 import { mapJobTitle, onActiveRoster, visibleLinkedWhere } from "./employees";
@@ -94,6 +94,7 @@ type TraineeBundle = {
   secondPath: string | null;
   firstPathCompletedOn: string | null;
   storeNumber: string;
+  position: string;
   paths: TrainingPath[];
   scheduleComplete: boolean;
   rosterActive: boolean;
@@ -171,6 +172,7 @@ export type DetailLine = {
   personId: string;
   storeNumber: string;
   person: string;
+  position: string;
   sectionTitle: string;
   moduleName: string;
   status: string;
@@ -312,6 +314,7 @@ export async function getReports(filters: {
       secondPath: trainee.secondPath,
       firstPathCompletedOn: trainee.firstPathCompletedOn,
       storeNumber: trainee.store.number,
+      position: mapJobTitle(trainee.position),
       paths,
       scheduleComplete,
       rosterActive,
@@ -594,6 +597,7 @@ export async function getReports(filters: {
           personId: trainee.id,
           storeNumber: trainee.store.number,
           person: trainee.name,
+          position: mapJobTitle(trainee.position),
           sectionTitle: SECTION_TITLES[trainee.language === "es" ? "es" : "en"][asSection(row.module.section)],
           moduleName: row.module.name,
           status: marked.status,
@@ -614,6 +618,7 @@ export async function getReports(filters: {
       id: row.id,
       storeNumber: row.storeNumber,
       person: row.name,
+      position: row.position,
       statuses: mark.statuses,
       date: mark.date,
       foundationDone: row.foundationDone ? listDate(row.foundationDone) : "Not completed",
@@ -721,138 +726,159 @@ function moduleRowsFor(data: ReportData, personId?: string) {
   return data.detailLines.filter((row) => (personId ? row.personId === personId : true) && statusOk(data.statuses, [row.status]));
 }
 
-export function reportCsv(kind: ReportKind, data: ReportData): { filename: string; csv: string } {
+function personGroup(row: { storeNumber: string; position: string; person: string }): PdfRowGroup {
+  return { restaurant: row.storeNumber, position: row.position, person: row.person };
+}
+
+function groupedCsv(filename: string, header: string[], lines: { cells: string[]; group: PdfRowGroup }[]) {
+  return {
+    filename,
+    csv: toCsv([header, ...lines.map((line) => line.cells)]),
+    groups: lines.map((line) => line.group),
+  };
+}
+
+export function reportCsv(kind: ReportKind, data: ReportData): { filename: string; csv: string; groups: PdfRowGroup[] } {
   const onePerson = data.singlePerson ? data.peopleLines.find((row) => data.personIds?.includes(row.id)) : undefined;
   if (kind === "completion") {
     if (onePerson) {
-      const rows = [
+      return groupedCsv(
+        "completion.csv",
         ["Section", "Module", "Status", "Date"],
-        ...moduleRowsFor(data, onePerson.id).map((row) => [row.sectionTitle, row.moduleName, row.status, row.date]),
-      ];
-      return { filename: "completion.csv", csv: toCsv(rows) };
+        moduleRowsFor(data, onePerson.id).map((row) => ({
+          cells: [row.sectionTitle, row.moduleName, row.status, row.date],
+          group: personGroup(onePerson),
+        })),
+      );
     }
-    const rows = [
+    return groupedCsv(
+      "completion.csv",
       ["Restaurant", "Person", "Status", "Date"],
-      ...peopleRows(data, () => true).map((row) => [row.storeNumber, row.person, row.statuses.join(", "), row.date]),
-    ];
-    return { filename: "completion.csv", csv: toCsv(rows) };
+      peopleRows(data, () => true).map((row) => ({
+        cells: [row.storeNumber, row.person, row.statuses.join(", "), row.date],
+        group: personGroup(row),
+      })),
+    );
   }
   if (kind === "overdue") {
     if (onePerson) {
-      const rows = [
+      return groupedCsv(
+        "overdue-sessions.csv",
         ["Section", "Module", "Status", "Scheduled Date", "Trainer"],
-        ...onePerson.overdue
+        onePerson.overdue
           .filter(() => statusOk(data.statuses, ["Overdue"]))
-          .map((row) => [row.sectionTitle, row.moduleName, "Overdue", listDate(row.date), row.trainerName]),
-      ];
-      return { filename: "overdue-sessions.csv", csv: toCsv(rows) };
+          .map((row) => ({
+            cells: [row.sectionTitle, row.moduleName, "Overdue", listDate(row.date), row.trainerName],
+            group: personGroup(onePerson),
+          })),
+      );
     }
-    const rows = [["Restaurant", "Person", "Module", "Status", "Scheduled Date", "Trainer"]];
+    const lines: { cells: string[]; group: PdfRowGroup }[] = [];
     for (const person of peopleRows(data, (row) => row.overdue.length > 0)) {
       for (const session of person.overdue) {
         if (!statusOk(data.statuses, ["Overdue"])) continue;
-        rows.push([person.storeNumber, person.person, session.moduleName, "Overdue", listDate(session.date), session.trainerName]);
+        lines.push({
+          cells: [person.storeNumber, person.person, session.moduleName, "Overdue", listDate(session.date), session.trainerName],
+          group: personGroup(person),
+        });
       }
     }
-    return { filename: "overdue-sessions.csv", csv: toCsv(rows) };
+    return groupedCsv("overdue-sessions.csv", ["Restaurant", "Person", "Module", "Status", "Scheduled Date", "Trainer"], lines);
   }
   if (kind === "trainers") {
     if (onePerson) {
-      const rows = [
+      return groupedCsv(
+        "trainer-activity.csv",
         ["Section", "Module", "Trainer", "Status", "Date Completed"],
-        ...onePerson.completed
+        onePerson.completed
           .filter(() => statusOk(data.statuses, ["Completed"]))
-          .map((row) => [row.sectionTitle, row.moduleName, row.trainerName, "Completed", listDate(row.date)]),
-      ];
-      return { filename: "trainer-activity.csv", csv: toCsv(rows) };
+          .map((row) => ({
+            cells: [row.sectionTitle, row.moduleName, row.trainerName, "Completed", listDate(row.date)],
+            group: personGroup(onePerson),
+          })),
+      );
     }
-    const rows = [["Restaurant", "Trainer", "Person", "Module", "Status", "Date Completed"]];
+    const lines: { cells: string[]; group: PdfRowGroup }[] = [];
     for (const person of data.peopleLines) {
       if (!statusOk(data.statuses, ["Completed"])) continue;
       for (const session of person.completed) {
-        rows.push([person.storeNumber, session.trainerName, person.person, session.moduleName, "Completed", listDate(session.date)]);
+        lines.push({
+          cells: [person.storeNumber, session.trainerName, person.person, session.moduleName, "Completed", listDate(session.date)],
+          group: personGroup(person),
+        });
       }
     }
-    return { filename: "trainer-activity.csv", csv: toCsv(rows) };
+    return groupedCsv("trainer-activity.csv", ["Restaurant", "Trainer", "Person", "Module", "Status", "Date Completed"], lines);
   }
   if (kind === "time") {
     if (onePerson) {
-      const rows = [
+      return groupedCsv(
+        "time-to-complete.csv",
         ["Section", "Module", "Status", "Date", "Foundation Completed", "Service Completed", "Production Completed"],
-        ...moduleRowsFor(data, onePerson.id).map((row) => [
-          row.sectionTitle,
-          row.moduleName,
-          row.status,
-          row.date,
-          onePerson.foundationCompleted,
-          onePerson.serviceCompleted,
-          onePerson.productionCompleted,
-        ]),
-      ];
-      return { filename: "time-to-complete.csv", csv: toCsv(rows) };
+        moduleRowsFor(data, onePerson.id).map((row) => ({
+          cells: [row.sectionTitle, row.moduleName, row.status, row.date, onePerson.foundationCompleted, onePerson.serviceCompleted, onePerson.productionCompleted],
+          group: personGroup(onePerson),
+        })),
+      );
     }
-    const rows = [
+    return groupedCsv(
+      "time-to-complete.csv",
       ["Restaurant", "Person", "Status", "Foundation Completed", "Path Completed", "Service Completed", "Production Completed"],
-      ...peopleRows(data, (row) => row.inTimeWindow).map((row) => [
-        row.storeNumber,
-        row.person,
-        row.statuses.join(", "),
-        row.foundationCompleted,
-        row.pathDone,
-        row.serviceCompleted,
-        row.productionCompleted,
-      ]),
-    ];
-    return { filename: "time-to-complete.csv", csv: toCsv(rows) };
+      peopleRows(data, (row) => row.inTimeWindow).map((row) => ({
+        cells: [row.storeNumber, row.person, row.statuses.join(", "), row.foundationCompleted, row.pathDone, row.serviceCompleted, row.productionCompleted],
+        group: personGroup(row),
+      })),
+    );
   }
   if (kind === "modules" || kind === "schedule") {
     const lines = moduleRowsFor(data, onePerson?.id).sort(
       (a, b) => a.storeNumber.localeCompare(b.storeNumber) || a.person.localeCompare(b.person) || a.sortOrder - b.sortOrder,
     );
     if (onePerson) {
-      const headers = kind === "schedule" ? ["Section", "Module", "Status", "Date", "Trainer"] : ["Section", "Module", "Status", "Date"];
-      const rows = [
-        headers,
-        ...lines.map((row) =>
-          kind === "schedule"
-            ? [row.sectionTitle, row.moduleName, row.status, row.date, row.trainer]
-            : [row.sectionTitle, row.moduleName, row.status, row.date],
-        ),
-      ];
-      return { filename: kind === "schedule" ? "individual-training-schedule.csv" : "completion-by-module.csv", csv: toCsv(rows) };
+      const header = kind === "schedule" ? ["Section", "Module", "Status", "Date", "Trainer"] : ["Section", "Module", "Status", "Date"];
+      return groupedCsv(
+        kind === "schedule" ? "individual-training-schedule.csv" : "completion-by-module.csv",
+        header,
+        lines.map((row) => ({
+          cells: kind === "schedule" ? [row.sectionTitle, row.moduleName, row.status, row.date, row.trainer] : [row.sectionTitle, row.moduleName, row.status, row.date],
+          group: personGroup(onePerson),
+        })),
+      );
     }
-    const headers =
+    const header =
       kind === "schedule"
         ? ["Restaurant", "Person", "Section", "Module", "Status", "Date", "Trainer"]
         : ["Restaurant", "Person", "Section", "Module", "Status", "Date"];
-    const rows = [
-      headers,
-      ...lines.map((row) =>
-        kind === "schedule"
-          ? [row.storeNumber, row.person, row.sectionTitle, row.moduleName, row.status, row.date, row.trainer]
-          : [row.storeNumber, row.person, row.sectionTitle, row.moduleName, row.status, row.date],
-      ),
-    ];
-    return { filename: kind === "schedule" ? "individual-training-schedule.csv" : "completion-by-module.csv", csv: toCsv(rows) };
+    return groupedCsv(
+      kind === "schedule" ? "individual-training-schedule.csv" : "completion-by-module.csv",
+      header,
+      lines.map((row) => ({
+        cells:
+          kind === "schedule"
+            ? [row.storeNumber, row.person, row.sectionTitle, row.moduleName, row.status, row.date, row.trainer]
+            : [row.storeNumber, row.person, row.sectionTitle, row.moduleName, row.status, row.date],
+        group: personGroup(row),
+      })),
+    );
   }
   if (onePerson) {
-    const rows = [
+    return groupedCsv(
+      "trainees-needing-a-path.csv",
       ["Section", "Module", "Status", "Date"],
-      ...moduleRowsFor(data, onePerson.id).map((row) => [row.sectionTitle, row.moduleName, row.status, row.date]),
-    ];
-    return { filename: "trainees-needing-a-path.csv", csv: toCsv(rows) };
+      moduleRowsFor(data, onePerson.id).map((row) => ({
+        cells: [row.sectionTitle, row.moduleName, row.status, row.date],
+        group: personGroup(onePerson),
+      })),
+    );
   }
-  const rows = [
+  return groupedCsv(
+    "trainees-needing-a-path.csv",
     ["Restaurant", "Person", "Status", "Foundation", "Date"],
-    ...peopleRows(data, (row) => row.statuses.includes("Needs a Path")).map((row) => [
-      row.storeNumber,
-      row.person,
-      "Needs a Path",
-      `${row.foundationPercent}%`,
-      row.date,
-    ]),
-  ];
-  return { filename: "trainees-needing-a-path.csv", csv: toCsv(rows) };
+    peopleRows(data, (row) => row.statuses.includes("Needs a Path")).map((row) => ({
+      cells: [row.storeNumber, row.person, "Needs a Path", `${row.foundationPercent}%`, row.date],
+      group: personGroup(row),
+    })),
+  );
 }
 
 const REPORT_TITLES: Record<ReportKind, string> = {
@@ -897,7 +923,7 @@ export function reportPdf(kind: ReportKind, data: ReportData, typeLabel = "Crew 
     filters: heading.filters,
     headers,
     rows,
-    sections: reportPdfSections(kind, headers, rows),
+    sections: reportPdfSections(headers, rows, table.groups),
   });
   return { filename: table.filename.replace(/\.csv$/, ".pdf"), bytes };
 }
