@@ -923,7 +923,7 @@ export function reportPdf(kind: ReportKind, data: ReportData, typeLabel = "Crew 
     filters: heading.filters,
     headers,
     rows,
-    sections: reportPdfSections(headers, rows),
+    sections: reportPdfSections(headers, rows, { splitPeople: (data.personIds?.length ?? 0) >= 2 }),
   });
   return { filename: table.filename.replace(/\.csv$/, ".pdf"), bytes };
 }
