@@ -51,10 +51,10 @@ export default async function RosterPage({
       <PageHeader
         kicker="Admin"
         title={TRAINER_MANAGER_LABEL.en}
-        description={`${TRAINER_MANAGER_LABEL.es}. Add a person to a restaurant roster. They become a qualified trainer and show on Development. Remove hides them and keeps past weeks.`}
+        description={`${TRAINER_MANAGER_LABEL.es}. Add a person to a restaurant roster. They become a qualified trainer and show on the Development Board. Remove hides them and keeps past weeks.`}
         actions={
           <Link className={ghostButton} href="/development">
-            Open Development
+            Open Development Board
           </Link>
         }
       />

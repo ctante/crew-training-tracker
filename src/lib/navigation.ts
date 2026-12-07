@@ -45,8 +45,8 @@ export const MAIN_NAV: NavNode[] = [
     label: "Manager Development",
     gate: "development",
     items: [
+      { href: "/development", label: "Board" },
       { href: "/manager-development/schedule", label: "Schedule" },
-      { href: "/development", label: "Development" },
     ],
   },
   { kind: "link", label: "Reports", href: "/reports", gate: "reports" },
