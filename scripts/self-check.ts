@@ -55,7 +55,7 @@ async function main() {
   assert.equal(activeNavHref("/crew-training/board", navHrefs), "/crew-training/board");
   assert.equal(activeNavHref("/schedule", navHrefs), "/schedule");
   assert.equal(activeNavHref("/admin/users", navHrefs), "/admin");
-  assert.deepEqual(navigationLabels().find((item) => item.label === "Manager Development")?.items, ["Schedule", "Development"]);
+  assert.deepEqual(navigationLabels().find((item) => item.label === "Manager Development")?.items, ["Board", "Schedule"]);
   assert.deepEqual(navigationLabels({ development: false }).map((item) => item.label).includes("Manager Development"), false);
   assert.equal(
     navigationLabels({ crewTrainerTraining: false, managerTraining: false }).some(

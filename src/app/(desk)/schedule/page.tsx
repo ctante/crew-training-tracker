@@ -33,7 +33,9 @@ export async function ScheduleScreen({
 }) {
   const params = await searchParams;
   const storeNumber = one(params.store);
-  const trainerId = one(params.trainer);
+  // The Crew Training schedule has no Trainer filter, so an old trainer link shows everyone.
+  const showTrainer = lockedType !== "crew";
+  const trainerId = showTrainer ? one(params.trainer) : "";
   const selected = one(params.date);
   const tab = one(params.tab) || "scheduled";
   const query = one(params.q);
@@ -139,22 +141,24 @@ export async function ScheduleScreen({
             options={[{ value: "", label: "All restaurants" }, ...data.stores.map((item) => ({ value: item.number, label: storeLabel(item.number) }))]}
           />
         )}
-        <FilterSelect
-          label="Trainer"
-          name="trainer"
-          value={trainerId}
-          basePath={path}
-          query={current}
-          options={[
-            { value: "", label: "All qualified trainers" },
-            ...groupByTrainerPosition(data.trainers).flatMap((group) =>
-              group.people.map((trainer) => ({
-                value: trainer.id,
-                label: `${group.position} · ${storeNumber ? trainer.name : `${trainer.storeNumber} · ${trainer.name}`}`,
-              })),
-            ),
-          ]}
-        />
+        {showTrainer ? (
+          <FilterSelect
+            label="Trainer"
+            name="trainer"
+            value={trainerId}
+            basePath={path}
+            query={current}
+            options={[
+              { value: "", label: "All qualified trainers" },
+              ...groupByTrainerPosition(data.trainers).flatMap((group) =>
+                group.people.map((trainer) => ({
+                  value: trainer.id,
+                  label: `${group.position} · ${storeNumber ? trainer.name : `${trainer.storeNumber} · ${trainer.name}`}`,
+                })),
+              ),
+            ]}
+          />
+        ) : null}
         {lockedType ? null : (
           <FilterSelect
             label="Type"
