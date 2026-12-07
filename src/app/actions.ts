@@ -438,17 +438,19 @@ export async function deleteDevelopmentEntryAction(formData: FormData) {
 }
 
 export async function addDevelopmentPersonAction(formData: FormData) {
+  let restored = false;
   try {
-    await addDevelopmentPerson({
+    const person = await addDevelopmentPerson({
       storeId: String(formData.get("storeId") || ""),
       name: String(formData.get("name") || ""),
       position: String(formData.get("position") || ""),
     });
+    restored = "restored" in person && person.restored === true;
   } catch (error) {
     redirect(developmentReturn(formData, { error: message(error) }));
   }
   refreshAll();
-  redirect(developmentReturn(formData, { saved: "added" }));
+  redirect(developmentReturn(formData, { saved: restored ? "name-restored" : "added" }));
 }
 
 export async function updateDevelopmentPersonAction(formData: FormData) {
