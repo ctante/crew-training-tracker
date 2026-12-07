@@ -1,12 +1,63 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Disclosure } from "@/components/disclosure";
+import { subscribeSectionExpand } from "@/components/section-expand";
 import { Flag } from "@/components/ui";
 import { storeLabel } from "@/lib/format";
+import { scheduleTypeSections } from "@/lib/schedule-sections";
 import { sessionSurface } from "@/lib/session-tone";
 import type { ScheduleSession } from "@/lib/types";
+
+export function ScheduleTypeSections({ sessions, empty }: { sessions: ScheduleSession[]; empty: string }) {
+  const sections = useMemo(() => scheduleTypeSections(sessions), [sessions]);
+  const viewKey = `${sections.map((section) => section.id).join(",")}:${sessions.map((session) => session.id).join(",")}`;
+  const [trackedView, setTrackedView] = useState(viewKey);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  if (trackedView !== viewKey) {
+    setTrackedView(viewKey);
+    setOpen({});
+  }
+  useEffect(
+    () =>
+      subscribeSectionExpand((expanded) => {
+        setOpen(Object.fromEntries(sections.map((section) => [section.id, expanded])));
+      }),
+    [sections],
+  );
+
+  if (sections.length === 0) return <ScheduleGroups sessions={[]} empty={empty} />;
+
+  return (
+    <div className="mt-3 space-y-3">
+      {sections.map((section) => {
+        const expanded = open[section.id] === true;
+        const count = section.sessions.length;
+        return (
+          <section key={section.id} className="rounded-3xl border border-line bg-card" data-schedule-section={section.id}>
+            <button
+              type="button"
+              className="flex w-full items-baseline justify-between gap-3 px-4 py-3 text-left"
+              aria-expanded={expanded}
+              onClick={() => setOpen((current) => ({ ...current, [section.id]: !expanded }))}
+            >
+              <Disclosure open={expanded} className="min-w-0 items-baseline">
+                <span className="font-display text-2xl">{section.label}</span>
+              </Disclosure>
+              <span className="text-sm font-semibold">
+                {count} {count === 1 ? "Session" : "Sessions"}
+              </span>
+            </button>
+            <div className={expanded ? "px-4 pb-4" : "hidden px-4 pb-4 print:block"}>
+              <ScheduleGroups sessions={section.sessions} empty={empty} />
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
 
 export function ScheduleGroups({ sessions, empty }: { sessions: ScheduleSession[]; empty: string }) {
   const groups = useMemo(() => {
