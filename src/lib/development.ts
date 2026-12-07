@@ -846,21 +846,37 @@ export async function addDevelopmentPerson(input: { storeId: string; name: strin
   if (!store) throw new Error("Choose a restaurant.");
   const name = rosterName(input.name);
   const position = rosterPosition(input.position);
-  await assertUniquePerson(store.id, name);
-  return prisma.staff.create({
-    data: {
-      storeId: store.id,
-      name,
-      position,
-      isGm: position === "General Manager",
-      isTrainer: true,
-      qualified: true,
-      rosterSource: "manual",
-      active: true,
-      isSample: false,
-    },
-  });
+  const key = personKey(name);
+  const people = await prisma.staff.findMany({ where: { storeId: store.id } });
+  const match = people.find((person) => personKey(person.name) === key);
+  if (match?.active) throw new Error(`${match.name} is already at ${store.number}.`);
+  const saved = match
+    ? await prisma.staff.update({
+        where: { id: match.id },
+        data: {
+          name,
+          position,
+          isGm: position === "General Manager",
+          isTrainer: true,
+          qualified: true,
+          active: true,
+        },
+      })
+    : await prisma.staff.create({
+        data: {
+          storeId: store.id,
+          name,
+          position,
+          isGm: position === "General Manager",
+          isTrainer: true,
+          qualified: true,
+          rosterSource: "manual",
+          active: true,
+          isSample: false,
+        },
+      });
   await linkEmployees();
+  return match ? Object.assign(saved, { restored: true as const }) : saved;
 }
 
 export async function updateDevelopmentPerson(

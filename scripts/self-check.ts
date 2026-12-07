@@ -19,6 +19,7 @@ import { loadModuleSeeds } from "../src/lib/module-csv";
 import { developmentScheduleHref, reportTypeOptions, scheduleTypeOptions } from "../src/lib/schedule";
 import { HOME_PATH, safeNextPath } from "../src/lib/session";
 import { renderReportPdf, reportPdfSections } from "../src/lib/pdf-report";
+import { filterComboOptions } from "../src/components/choice-menu";
 import { inferPathChoice, summarize, trainingPaths } from "../src/lib/progress";
 import { parseDevelopmentReport } from "../src/lib/roster/parse";
 import { csvDevelopmentReportSource } from "../src/lib/roster/source";
@@ -56,6 +57,23 @@ async function main() {
   assert.equal(activeNavHref("/schedule", navHrefs), "/schedule");
   assert.equal(activeNavHref("/admin/users", navHrefs), "/admin");
   assert.deepEqual(navigationLabels().find((item) => item.label === "Manager Development")?.items, ["Board", "Schedule"]);
+  const comboNames = [
+    { value: "", label: "—" },
+    { value: "a", label: "Adrian Sample" },
+    { value: "b", label: "Ada Lane" },
+    { value: "c", label: "José García" },
+  ];
+  assert.deepEqual(filterComboOptions(comboNames, "Adr").map((item) => item.value), ["a"]);
+  assert.deepEqual(filterComboOptions(comboNames, "ada l").map((item) => item.value), ["b"]);
+  assert.deepEqual(filterComboOptions(comboNames, "jose").map((item) => item.value), ["c"]);
+  assert.equal(filterComboOptions(comboNames, "").some((item) => item.value === ""), true);
+  assert.equal(
+    filterComboOptions(
+      Array.from({ length: 80 }, (_, index) => ({ value: String(index), label: `Person ${index}` })),
+      "person",
+    ).length,
+    50,
+  );
   assert.deepEqual(navigationLabels({ development: false }).map((item) => item.label).includes("Manager Development"), false);
   assert.equal(
     navigationLabels({ crewTrainerTraining: false, managerTraining: false }).some(
@@ -1635,6 +1653,15 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(moved.isGm, false);
     await deactivateDevelopmentPerson(rosterPerson.id);
     assert.equal((await prisma.staff.findUniqueOrThrow({ where: { id: rosterPerson.id } })).active, false);
+    const revived = await addDevelopmentPerson({ storeId: otherStore.id, name: "Roster Added", position: "Crew Trainer" });
+    assert.equal(revived.id, rosterPerson.id);
+    assert.equal(revived.active, true);
+    assert.equal(revived.qualified, true);
+    assert.equal(revived.isTrainer, true);
+    assert.equal(revived.position, "Crew Trainer");
+    assert.equal(revived.isGm, false);
+    assert.equal("restored" in revived && revived.restored, true);
+    await assert.rejects(() => addDevelopmentPerson({ storeId: otherStore.id, name: "Roster Added", position: "Shift Mgr" }), /already at/);
     assert.equal(await prisma.staff.count({ where: { id: rosterPerson.id } }), 1);
     await restoreDevelopmentPerson(rosterPerson.id);
     assert.equal((await prisma.staff.findUniqueOrThrow({ where: { id: rosterPerson.id } })).active, true);
