@@ -1558,6 +1558,9 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(openCard?.traineeName, "—");
     assert.equal(openCard?.trainerName, "");
     const openReport = await developmentCsv({ store: "05207", allDates: true, typeLabel: "Manager Development" });
+    assert.equal(openReport.csv.replace(/^\uFEFF/, "").split(/\r?\n/)[0], "Restaurant,Person,Position,Activity,Hours,Comments,Date");
+    assert.equal(openReport.csv.includes("Has Work"), false);
+    assert.equal(openReport.csv.includes("No Work"), false);
     assert.ok(openReport.csv.includes("No Trainer"));
     assert.ok(openReport.csv.includes("—"));
     assert.ok(openReport.csv.includes(listDate(due)));
