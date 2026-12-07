@@ -17,7 +17,7 @@ import { changeOwnerPassword } from "../src/lib/owner";
 import { matchUserLogin, resetAppUserPassword, saveAppUser } from "../src/lib/users";
 import { loadModuleSeeds } from "../src/lib/module-csv";
 import { developmentScheduleHref, reportTypeOptions, scheduleTypeOptions } from "../src/lib/schedule";
-import { scheduleShowsTrainer, scheduleTypeSections } from "../src/lib/schedule-sections";
+import { schedulePeopleCount, schedulePeopleLabel, scheduleShowsTrainer, scheduleTypeSections } from "../src/lib/schedule-sections";
 import { HOME_PATH, safeNextPath } from "../src/lib/session";
 import { renderReportPdf, reportPdfSections } from "../src/lib/pdf-report";
 import { filterComboOptions } from "../src/components/choice-menu";
@@ -1413,6 +1413,20 @@ Zed Unqualified,05207,Shift Manager,No
   assert.equal(scheduleShowsTrainer(undefined), false);
   assert.equal(scheduleShowsTrainer("crew"), false);
   assert.equal(scheduleShowsTrainer("development"), false);
+  assert.equal(
+    schedulePeopleCount([
+      { traineeId: "ada" },
+      { traineeId: "ada" },
+      { traineeId: "bea" },
+      { traineeId: "open:blank" },
+      { traineeId: "  " },
+    ]),
+    2,
+  );
+  assert.equal(schedulePeopleLabel("crew", 1), "1 Trainee");
+  assert.equal(schedulePeopleLabel("crew-trainer", 4), "4 Trainees");
+  assert.equal(schedulePeopleLabel("manager-training", 1), "1 Manager");
+  assert.equal(schedulePeopleLabel("development", 13), "13 Managers");
   assert.equal(developmentScheduleHref({ date: "2026-12-02", storeNumber: "05207", name: "Ada Lane" }, false), undefined);
   assert.equal(
     developmentScheduleHref({ date: "2026-12-02", storeNumber: "05207", name: "Ada Lane" }, true),
