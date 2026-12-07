@@ -345,48 +345,40 @@ export function ComboMenu({
   const slot = useMenuSlot();
   const [uncontrolled, setUncontrolled] = useState(defaultValue);
   const selected = value !== undefined ? value : uncontrolled;
-  const picked = options.find((option) => option.value === selected);
-  const pickedLabel = picked?.label || (selected ? selected : emptyLabel);
-  const [draft, setDraft] = useState(pickedLabel);
-  const [trackedLabel, setTrackedLabel] = useState(pickedLabel);
+  const picked = selected ? options.find((option) => option.value === selected) : undefined;
+  const committedLabel = picked?.label ?? "";
+  const [draft, setDraft] = useState(committedLabel);
+  const [trackedLabel, setTrackedLabel] = useState(committedLabel);
+  const [unresolved, setUnresolved] = useState(false);
   const [active, setActive] = useState(0);
   const [activeQuery, setActiveQuery] = useState(draft);
-  const keepDraft = useRef(false);
-  if (pickedLabel !== trackedLabel) {
-    setTrackedLabel(pickedLabel);
-    setDraft(pickedLabel);
+  if (committedLabel !== trackedLabel) {
+    setTrackedLabel(committedLabel);
+    setDraft(committedLabel);
+    setUnresolved(false);
   }
   if (draft !== activeQuery) {
     setActiveQuery(draft);
     setActive(0);
   }
-  useEffect(() => {
-    if (slot.open) return;
-    if (keepDraft.current) {
-      keepDraft.current = false;
-      return;
-    }
-    const handle = window.setTimeout(() => setDraft(pickedLabel), 0);
-    return () => window.clearTimeout(handle);
-  }, [slot.open, pickedLabel]);
-  const browsing = foldComboText(draft).trim() === foldComboText(pickedLabel).trim();
+  const browsing = foldComboText(draft).trim() === foldComboText(committedLabel).trim();
   const matches = filterComboOptions(options, browsing ? "" : draft);
   const activeOption = matches[Math.min(active, Math.max(matches.length - 1, 0))];
   const activeIndex = activeOption ? matches.indexOf(activeOption) : -1;
   const activeId = activeIndex >= 0 ? `${slot.id}-opt-${activeIndex}` : undefined;
-  const mismatch = draft.trim() !== "" && foldComboText(draft).trim() !== foldComboText(pickedLabel).trim();
 
   function commit(option: ComboOption) {
-    keepDraft.current = true;
-    setDraft(option.label || emptyLabel);
+    const label = option.value ? option.label : "";
+    setUnresolved(false);
+    setDraft(label);
     if (value === undefined) setUncontrolled(option.value);
     onChange?.(option.value);
     setOpenMenu(null);
   }
 
   function clear() {
-    keepDraft.current = true;
-    setDraft(emptyLabel);
+    setUnresolved(false);
+    setDraft("");
     if (value === undefined) setUncontrolled("");
     onChange?.("");
     setOpenMenu(null);
@@ -416,7 +408,8 @@ export function ComboMenu({
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      setDraft(pickedLabel);
+      setUnresolved(false);
+      setDraft(committedLabel);
       setOpenMenu(null);
       return;
     }
@@ -427,10 +420,10 @@ export function ComboMenu({
     <MenuFrame
       slot={slot}
       label={label}
-      summary={pickedLabel}
+      summary={committedLabel || emptyLabel}
       className={className}
       trigger={({ ref }) => (
-        <div className="mt-1 flex min-h-11 items-center rounded-2xl border border-line bg-white pr-1" data-mismatch={mismatch ? "true" : "false"}>
+        <div className="mt-1 flex min-h-11 items-center rounded-2xl border border-line bg-white pr-1" data-mismatch={unresolved ? "true" : "false"}>
           {name ? (
             <input className="pointer-events-none absolute h-px w-px opacity-0" name={name} value={selected} form={form} required={required} tabIndex={-1} aria-hidden onChange={() => undefined} />
           ) : null}
@@ -447,8 +440,11 @@ export function ComboMenu({
             value={draft}
             placeholder={placeholder || emptyLabel}
             disabled={disabled}
+            onFocus={(event) => event.currentTarget.select()}
             onChange={(event) => {
-              setDraft(event.target.value);
+              const next = event.target.value;
+              setDraft(next);
+              setUnresolved(foldComboText(next).trim() !== foldComboText(committedLabel).trim());
               if (!disabled) setOpenMenu(slot.id);
             }}
             onKeyDown={onKeyDown}

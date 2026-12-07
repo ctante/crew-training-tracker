@@ -58,6 +58,7 @@ export function DevelopmentBoard({
   const [workStoreId, setWorkStoreId] = useState(defaultStore);
   const [workStaffId, setWorkStaffId] = useState("");
   const [nameError, setNameError] = useState("");
+  const [editError, setEditError] = useState("");
   const [repeats, setRepeats] = useState(false);
   const [editingEntry, setEditingEntry] = useState<string | null>(null);
   const [editStoreId, setEditStoreId] = useState(defaultStore);
@@ -115,6 +116,7 @@ export function DevelopmentBoard({
                           setEditingEntry(person.entryId);
                           setEditStoreId(storeId);
                           setEditStaffId(person.id);
+                          setEditError("");
                         }}
                       >
                         Edit
@@ -189,7 +191,25 @@ export function DevelopmentBoard({
                     <input type="hidden" name="id" value={person.entryId} form={`edit-${person.entryId}`} />
                     <input type="hidden" name="returnStore" value={store} form={`edit-${person.entryId}`} />
                     <input type="hidden" name="returnPosition" value={position} form={`edit-${person.entryId}`} />
-                    <button className={primaryButton} type="submit" form={`edit-${person.entryId}`}>
+                    {editError ? (
+                      <p className="text-sm text-brick" role="alert">
+                        {editError}
+                      </p>
+                    ) : null}
+                    <button
+                      className={primaryButton}
+                      type="button"
+                      onClick={(event) => {
+                        const form = event.currentTarget.ownerDocument.getElementById(`edit-${person.entryId}`);
+                        if (!(form instanceof HTMLFormElement)) return;
+                        if (nameComboMismatch(form)) {
+                          setEditError("Pick a name from the list, or clear the name.");
+                          return;
+                        }
+                        setEditError("");
+                        form.requestSubmit();
+                      }}
+                    >
                       Save
                     </button>
                     <button className={ghostButton} type="button" onClick={() => setEditingEntry(null)}>
@@ -204,6 +224,13 @@ export function DevelopmentBoard({
       ))}
     </div>
   );
+}
+
+function nameComboMismatch(form: HTMLFormElement) {
+  const formId = form.getAttribute("id");
+  if (!formId) return false;
+  const field = form.ownerDocument.querySelector(`input[name="staffId"][form="${CSS.escape(formId)}"]`);
+  return Boolean(field?.closest("[data-dropdown]")?.querySelector('[data-mismatch="true"]'));
 }
 
 function hasWork(person: DevelopmentStoreWeek["people"][number]) {
@@ -576,10 +603,12 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
                     id={`edit-${person.entryId}`}
                     action={updateDevelopmentEntryAction}
                     onSubmit={(event) => {
-                      if (document.querySelector('[data-dropdown="Trainer"][data-mismatch="true"], [data-dropdown="Trainer"] [data-mismatch="true"]')) {
-                        event.preventDefault();
-                        setNameError("Pick a name from the list, or clear the name.");
+                      if (!nameComboMismatch(event.currentTarget)) {
+                        setEditError("");
+                        return;
                       }
+                      event.preventDefault();
+                      setEditError("Pick a name from the list, or clear the name.");
                     }}
                   />
                   <form
