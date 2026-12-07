@@ -5,11 +5,9 @@ import { ScheduleGroups, ScheduleTypeSections } from "@/components/schedule-grou
 import { TraineeSearch } from "@/components/trainee-search";
 import { PageHeader } from "@/components/ui";
 import { access } from "@/lib/access";
-import { groupByTrainerPosition } from "@/lib/constants";
 import { getSchedule } from "@/lib/data";
 import { formatMonth, formatShortDate, monthGrid, one, sessionWindow, shiftMonth, storeLabel, withParams } from "@/lib/format";
 import { scheduleHasRows, scheduleTypeOptions } from "@/lib/schedule";
-import { scheduleShowsTrainer } from "@/lib/schedule-sections";
 
 export const dynamic = "force-dynamic";
 
@@ -34,9 +32,6 @@ export async function ScheduleScreen({
 }) {
   const params = await searchParams;
   const storeNumber = one(params.store);
-  // The main Schedule and the Crew Training schedule have no Trainer filter, so an old trainer link shows everyone.
-  const showTrainer = scheduleShowsTrainer(lockedType);
-  const trainerId = showTrainer ? one(params.trainer) : "";
   const selected = one(params.date);
   const tab = one(params.tab) || "scheduled";
   const query = one(params.q);
@@ -49,7 +44,6 @@ export async function ScheduleScreen({
   const data = await getSchedule(
     {
       storeNumber,
-      trainerId,
       month: one(params.month),
       query,
     },
@@ -59,7 +53,6 @@ export async function ScheduleScreen({
   const inWindow = (date: string) => date >= window.start && date <= window.end;
   const current = {
     store: storeNumber,
-    trainer: trainerId,
     month: data.month,
     date: selected,
     tab,
@@ -140,28 +133,9 @@ export async function ScheduleScreen({
             value={storeNumber}
             basePath={path}
             query={current}
-            clear={["trainer"]}
             options={[{ value: "", label: "All restaurants" }, ...data.stores.map((item) => ({ value: item.number, label: storeLabel(item.number) }))]}
           />
         )}
-        {showTrainer ? (
-          <FilterSelect
-            label="Trainer"
-            name="trainer"
-            value={trainerId}
-            basePath={path}
-            query={current}
-            options={[
-              { value: "", label: "All qualified trainers" },
-              ...groupByTrainerPosition(data.trainers).flatMap((group) =>
-                group.people.map((trainer) => ({
-                  value: trainer.id,
-                  label: `${group.position} · ${storeNumber ? trainer.name : `${trainer.storeNumber} · ${trainer.name}`}`,
-                })),
-              ),
-            ]}
-          />
-        ) : null}
         {lockedType ? null : (
           <FilterSelect
             label="Type"
@@ -188,7 +162,6 @@ export async function ScheduleScreen({
       {window.range === "custom" ? (
         <form action={path} className="mt-3 flex flex-wrap items-end gap-2">
           {storeNumber ? <input type="hidden" name="store" value={storeNumber} /> : null}
-          {trainerId ? <input type="hidden" name="trainer" value={trainerId} /> : null}
           {query ? <input type="hidden" name="q" value={query} /> : null}
           {type && type !== "all" ? <input type="hidden" name="type" value={type} /> : null}
           <input type="hidden" name="tab" value={tab} />

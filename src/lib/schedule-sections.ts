@@ -29,6 +29,6 @@ export function scheduleTypeSections<T extends { kind?: string; itemType?: strin
   });
 }
 
-export function scheduleShowsTrainer(lockedType?: string | null) {
-  return lockedType === "development";
+export function scheduleShowsTrainer(_lockedType?: string | null) {
+  return false;
 }

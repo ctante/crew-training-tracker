@@ -1412,7 +1412,7 @@ Zed Unqualified,05207,Shift Manager,No
   assert.deepEqual(scheduleTypeSections([]), []);
   assert.equal(scheduleShowsTrainer(undefined), false);
   assert.equal(scheduleShowsTrainer("crew"), false);
-  assert.equal(scheduleShowsTrainer("development"), true);
+  assert.equal(scheduleShowsTrainer("development"), false);
   assert.equal(developmentScheduleHref({ date: "2026-12-02", storeNumber: "05207", name: "Ada Lane" }, false), undefined);
   assert.equal(
     developmentScheduleHref({ date: "2026-12-02", storeNumber: "05207", name: "Ada Lane" }, true),
