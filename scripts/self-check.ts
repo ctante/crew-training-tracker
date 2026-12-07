@@ -17,6 +17,7 @@ import { changeOwnerPassword } from "../src/lib/owner";
 import { matchUserLogin, resetAppUserPassword, saveAppUser } from "../src/lib/users";
 import { loadModuleSeeds } from "../src/lib/module-csv";
 import { developmentScheduleHref, reportTypeOptions, scheduleTypeOptions } from "../src/lib/schedule";
+import { scheduleShowsTrainer, scheduleTypeSections } from "../src/lib/schedule-sections";
 import { HOME_PATH, safeNextPath } from "../src/lib/session";
 import { renderReportPdf, reportPdfSections } from "../src/lib/pdf-report";
 import { filterComboOptions } from "../src/components/choice-menu";
@@ -1392,6 +1393,26 @@ Zed Unqualified,05207,Shift Manager,No
   );
   assert.equal(scheduleTypeOptions(scheduleUser).some((option) => option.value === "development"), false);
   assert.equal(scheduleTypeOptions(scheduleUser).some((option) => option.value === "campus"), false);
+  const scheduleSections = scheduleTypeSections([
+    { kind: "development", itemType: "Development", name: "Hours" },
+    { kind: "floor", itemType: "Crew Training", name: "Fries" },
+    { kind: "floor", name: "Lobby" },
+    { kind: "app", itemType: "Manager Training", name: "Shift" },
+    { kind: "floor", itemType: "Crew Trainer Training", name: "Coach" },
+  ]);
+  assert.deepEqual(
+    scheduleSections.map((section) => section.label),
+    ["Crew Training", "Crew Trainer Training", "Manager Training", "Manager Development"],
+  );
+  assert.deepEqual(
+    scheduleSections[0].sessions.map((row) => row.name),
+    ["Fries", "Lobby"],
+  );
+  assert.deepEqual(scheduleTypeSections([{ kind: "development", itemType: "Development" }]).map((section) => section.id), ["development"]);
+  assert.deepEqual(scheduleTypeSections([]), []);
+  assert.equal(scheduleShowsTrainer(undefined), false);
+  assert.equal(scheduleShowsTrainer("crew"), false);
+  assert.equal(scheduleShowsTrainer("development"), false);
   assert.equal(developmentScheduleHref({ date: "2026-12-02", storeNumber: "05207", name: "Ada Lane" }, false), undefined);
   assert.equal(
     developmentScheduleHref({ date: "2026-12-02", storeNumber: "05207", name: "Ada Lane" }, true),
