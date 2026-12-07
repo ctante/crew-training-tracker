@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { copyDevelopmentAction, importDevelopmentAction } from "@/app/actions";
 import { ChoiceMenu } from "@/components/choice-menu";
 import { DevelopmentBoard } from "@/components/development-board";
-import { PrintButton } from "@/components/print-button";
 import { Flash, PageHeader, fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { getDevelopment, mondayOf } from "@/lib/development";
 import { positionChoices } from "@/lib/employees";
@@ -11,7 +10,7 @@ import { one, withParams } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Development" };
+export const metadata = { title: "Board" };
 
 export default async function DevelopmentPage({
   searchParams,
@@ -37,14 +36,9 @@ export default async function DevelopmentPage({
   return (
     <div>
       <PageHeader
-        kicker="Development"
-        title={data.label}
-        description="This view lists work for every day in the week. If this week is empty, it opens the latest week that has work. Each entry keeps its own date. Edit lists the whole roster."
-        actions={
-          <div className="print:hidden">
-            <PrintButton />
-          </div>
-        }
+        kicker="Manager Development"
+        title="Board"
+        description={`${data.label}. This view lists work for every day in the week. If this week is empty, it opens the latest week that has work. Each entry keeps its own date. Edit lists the whole roster.`}
       />
       <Flash
         error={one(params.error)}
