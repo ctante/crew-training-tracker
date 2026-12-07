@@ -32,3 +32,18 @@ export function scheduleTypeSections<T extends { kind?: string; itemType?: strin
 export function scheduleShowsTrainer(_lockedType?: string | null) {
   return false;
 }
+
+export function schedulePeopleCount(sessions: { traineeId?: string | null }[]) {
+  const people = new Set<string>();
+  for (const session of sessions) {
+    const id = session.traineeId?.trim() ?? "";
+    if (!id || id.startsWith("open:")) continue;
+    people.add(id);
+  }
+  return people.size;
+}
+
+export function schedulePeopleLabel(area: ScheduleArea, count: number) {
+  const noun = area === "manager-training" || area === "development" ? "Manager" : "Trainee";
+  return `${count} ${count === 1 ? noun : `${noun}s`}`;
+}

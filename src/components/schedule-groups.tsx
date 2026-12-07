@@ -6,7 +6,7 @@ import { Disclosure } from "@/components/disclosure";
 import { subscribeSectionExpand } from "@/components/section-expand";
 import { Flag } from "@/components/ui";
 import { storeLabel } from "@/lib/format";
-import { scheduleTypeSections } from "@/lib/schedule-sections";
+import { schedulePeopleCount, schedulePeopleLabel, scheduleTypeSections } from "@/lib/schedule-sections";
 import { sessionSurface } from "@/lib/session-tone";
 import type { ScheduleSession } from "@/lib/types";
 
@@ -33,7 +33,7 @@ export function ScheduleTypeSections({ sessions, empty }: { sessions: ScheduleSe
     <div className="mt-3 space-y-3">
       {sections.map((section) => {
         const expanded = open[section.id] === true;
-        const count = section.sessions.length;
+        const countLabel = schedulePeopleLabel(section.id, schedulePeopleCount(section.sessions));
         return (
           <section key={section.id} className="rounded-3xl border border-line bg-card" data-schedule-section={section.id}>
             <button
@@ -45,9 +45,7 @@ export function ScheduleTypeSections({ sessions, empty }: { sessions: ScheduleSe
               <Disclosure open={expanded} className="min-w-0 items-baseline">
                 <span className="font-display text-2xl">{section.label}</span>
               </Disclosure>
-              <span className="text-sm font-semibold">
-                {count} {count === 1 ? "Session" : "Sessions"}
-              </span>
+              <span className="text-sm font-semibold">{countLabel}</span>
             </button>
             <div className={expanded ? "px-4 pb-4" : "hidden px-4 pb-4 print:block"}>
               <ScheduleGroups sessions={section.sessions} empty={empty} />
