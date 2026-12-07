@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Disclosure } from "@/components/disclosure";
+import { broadcastSectionExpand } from "@/components/section-expand";
 import { cx } from "@/lib/format";
 import { activeNavHref, MAIN_NAV, type NavItem, type NavNode } from "@/lib/navigation";
 
@@ -34,10 +35,24 @@ export function SideNav({
   return (
     <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-4" aria-label="Main">
       <div className="mb-2 flex gap-2">
-        <button type="button" className="min-h-9 rounded-full border border-white/20 px-3 text-xs font-semibold" onClick={() => setOpen(Object.fromEntries(groups.map((group) => [group.label, true])))}>
+        <button
+          type="button"
+          className="min-h-9 rounded-full border border-white/20 px-3 text-xs font-semibold"
+          onClick={() => {
+            setOpen(Object.fromEntries(groups.map((group) => [group.label, true])));
+            broadcastSectionExpand(true);
+          }}
+        >
           Expand All
         </button>
-        <button type="button" className="min-h-9 rounded-full border border-white/20 px-3 text-xs font-semibold" onClick={() => setOpen(Object.fromEntries(groups.map((group) => [group.label, false])))}>
+        <button
+          type="button"
+          className="min-h-9 rounded-full border border-white/20 px-3 text-xs font-semibold"
+          onClick={() => {
+            setOpen(Object.fromEntries(groups.map((group) => [group.label, false])));
+            broadcastSectionExpand(false);
+          }}
+        >
           Collapse All
         </button>
       </div>

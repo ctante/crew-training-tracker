@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { FilterSelect } from "@/components/filter-select";
-import { ScheduleGroups } from "@/components/schedule-groups";
+import { ScheduleGroups, ScheduleTypeSections } from "@/components/schedule-groups";
 import { TraineeSearch } from "@/components/trainee-search";
 import { PageHeader } from "@/components/ui";
 import { access } from "@/lib/access";
@@ -9,6 +9,7 @@ import { groupByTrainerPosition } from "@/lib/constants";
 import { getSchedule } from "@/lib/data";
 import { formatMonth, formatShortDate, monthGrid, one, sessionWindow, shiftMonth, storeLabel, withParams } from "@/lib/format";
 import { scheduleHasRows, scheduleTypeOptions } from "@/lib/schedule";
+import { scheduleShowsTrainer } from "@/lib/schedule-sections";
 
 export const dynamic = "force-dynamic";
 
@@ -33,8 +34,8 @@ export async function ScheduleScreen({
 }) {
   const params = await searchParams;
   const storeNumber = one(params.store);
-  // The Crew Training schedule has no Trainer filter, so an old trainer link shows everyone.
-  const showTrainer = lockedType !== "crew";
+  // The main Schedule and the Crew Training schedule have no Trainer filter, so an old trainer link shows everyone.
+  const showTrainer = scheduleShowsTrainer(lockedType);
   const trainerId = showTrainer ? one(params.trainer) : "";
   const selected = one(params.date);
   const tab = one(params.tab) || "scheduled";
@@ -80,6 +81,8 @@ export async function ScheduleScreen({
   const overdue = visibleSessions.filter((session) => session.overdue);
   const upcoming = visibleSessions.filter((session) => inWindow(session.date));
   const doneInRange = visibleDone.filter((session) => inWindow(session.date));
+  const listedSessions = tab === "overdue" ? overdue : tab === "done" ? doneInRange : upcoming;
+  const listEmpty = tab === "overdue" ? "No overdue sessions." : tab === "done" ? "No completed sessions in these dates." : "No open sessions in these dates.";
   const peopleByDay = new Map<string, Set<string>>();
   for (const session of monthSessions) {
     const people = peopleByDay.get(session.date) ?? new Set<string>();
@@ -255,10 +258,11 @@ export async function ScheduleScreen({
         <h2 className="mt-4 font-display text-2xl">
           {tab === "overdue" ? "Overdue" : tab === "done" ? "Completed" : "Scheduled"}
         </h2>
-        <ScheduleGroups
-          sessions={tab === "overdue" ? overdue : tab === "done" ? doneInRange : upcoming}
-          empty={tab === "overdue" ? "No overdue sessions." : tab === "done" ? "No completed sessions in these dates." : "No open sessions in these dates."}
-        />
+        {lockedType ? (
+          <ScheduleGroups sessions={listedSessions} empty={listEmpty} />
+        ) : (
+          <ScheduleTypeSections sessions={listedSessions} empty={listEmpty} />
+        )}
       </section>
     </div>
   );
