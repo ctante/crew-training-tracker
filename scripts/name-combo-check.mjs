@@ -12,6 +12,10 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   page.on("dialog", (dialog) => dialog.accept());
+  let posts = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST") posts += 1;
+  });
   await page.goto(`${base}/login`);
   await page.locator("#password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -56,26 +60,58 @@ async function main() {
   if (!(await form.getByRole("heading", { name: "Add Work" }).isVisible())) throw new Error("Save left the form.");
   note("unmatched Add Work text stays and blocks Save");
 
-  await name.focus();
+  await form.locator('[data-dropdown="Name"] button[aria-label="Clear"]').click();
+  await name.pressSequentially("Zzqx", { delay: 30 });
+  const postsBeforeEscape = posts;
   await page.keyboard.press("Escape");
-  if ((await name.inputValue()) !== "") throw new Error(`Escape left the text as ${JSON.stringify(await name.inputValue())}`);
-  note("Escape restores the empty pick");
-
-  await name.pressSequentially("Adr", { delay: 30 });
-  await form.locator('[data-dropdown-panel="Name"]').waitFor({ state: "visible" });
-  await form.locator('[data-dropdown="Hours"] > button').click();
   await form.locator('[data-dropdown-panel="Name"]').waitFor({ state: "hidden" });
-  await form.locator('[data-dropdown-panel="Hours"]').waitFor({ state: "visible" });
-  note("opening Hours closes Name");
-  await page.keyboard.press("Escape");
+  if ((await name.inputValue()) !== "Zzqx") throw new Error(`Escape cleared the typed name: ${JSON.stringify(await name.inputValue())}`);
+  if ((await form.locator('[data-dropdown="Name"] [data-mismatch]').getAttribute("data-mismatch")) !== "true") {
+    throw new Error("Escape cleared the mismatch.");
+  }
+  await form.getByRole("button", { name: "Save Work" }).click();
+  if ((await form.getByRole("alert").innerText()) !== "Pick a name from the list, or clear the name.") {
+    throw new Error(`Escape save message: ${await form.getByRole("alert").innerText()}`);
+  }
+  if (posts !== postsBeforeEscape) throw new Error("Escape then Save posted Add Work.");
+  if (page.url().includes("saved=")) throw new Error("Escape then Save stored Add Work.");
+  note("Escape keeps an unmatched Add Work name and blocks Save");
 
   await form.locator('[data-dropdown="Name"] button[aria-label="Clear"]').click();
   await name.pressSequentially("Adr", { delay: 30 });
   await page.keyboard.press("Enter");
   await form.locator('[data-dropdown="Hours"] > button').click();
   await form.locator('[data-dropdown-panel="Hours"]').getByRole("option", { name: "1", exact: true }).click();
-  await form.locator('input[name="comments"]').fill("Combo Keep");
-  await form.getByRole("button", { name: "Save Work" }).click();
+  await form.locator('input[name="comments"]').fill("No Person Add");
+  await name.focus();
+  await page.keyboard.press("Backspace");
+  if ((await name.inputValue()) !== "") throw new Error(`Backspace left ${JSON.stringify(await name.inputValue())}`);
+  if ((await hidden.inputValue()) !== "") throw new Error("Backspace left a person selected.");
+  await form.getByRole("button", { name: "Save Work" }).evaluate((button) => button.click());
+  await page.getByText("Work saved for this date.").waitFor();
+  await page.locator("section button").filter({ hasText: "05207" }).first().click();
+  const blank = page.locator("li").filter({ hasText: "No Person Add" }).first();
+  if (!(await blank.innerText()).includes("—")) throw new Error(`Saved blank name still shows a person: ${await blank.innerText()}`);
+  note("Backspace clears Add Work and saves with no person");
+
+  await page.getByRole("button", { name: "Add Work" }).click();
+  const again = page.locator("form").filter({ has: page.getByRole("heading", { name: "Add Work" }) });
+  const againName = again.locator('[data-dropdown="Name"] input[role="combobox"]');
+  await againName.pressSequentially("Adr", { delay: 30 });
+  await again.locator('[data-dropdown-panel="Name"]').waitFor({ state: "visible" });
+  await again.locator('[data-dropdown="Hours"] > button').click();
+  await again.locator('[data-dropdown-panel="Name"]').waitFor({ state: "hidden" });
+  await again.locator('[data-dropdown-panel="Hours"]').waitFor({ state: "visible" });
+  note("opening Hours closes Name");
+  await page.keyboard.press("Escape");
+
+  await again.locator('[data-dropdown="Name"] button[aria-label="Clear"]').click();
+  await againName.pressSequentially("Adr", { delay: 30 });
+  await page.keyboard.press("Enter");
+  await again.locator('[data-dropdown="Hours"] > button').click();
+  await again.locator('[data-dropdown-panel="Hours"]').getByRole("option", { name: "1", exact: true }).click();
+  await again.locator('input[name="comments"]').fill("Combo Keep");
+  await again.getByRole("button", { name: "Save Work" }).click();
   await page.getByText("Work saved for this date.").waitFor();
   await page.locator("section button").filter({ hasText: "05207" }).first().click();
   const entry = page.locator("li").filter({ hasText: "Combo Keep" }).first();
@@ -85,20 +121,32 @@ async function main() {
   const beforeEdit = await trainerId.inputValue();
   if (!beforeEdit) throw new Error("Edit opened without a trainer.");
   await trainer.focus();
-  await trainer.pressSequentially("zzzz", { delay: 30 });
-  if ((await trainer.inputValue()) !== "zzzz") throw new Error(`Typing did not replace the trainer name: ${await trainer.inputValue()}`);
-  await page.getByRole("heading", { name: "Board" }).click();
+  await trainer.pressSequentially("Zzqx", { delay: 30 });
+  const postsBeforeEdit = posts;
+  await page.keyboard.press("Escape");
   await page.locator('[data-dropdown-panel="Trainer"]').waitFor({ state: "hidden" });
-  if ((await trainer.inputValue()) !== "zzzz") throw new Error(`Edit outside click cleared the typed name: ${await trainer.inputValue()}`);
+  if ((await trainer.inputValue()) !== "Zzqx") throw new Error(`Escape cleared the trainer text: ${await trainer.inputValue()}`);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   const editAlert = entry.getByRole("alert");
   await editAlert.waitFor();
   if ((await editAlert.innerText()) !== "Pick a name from the list, or clear the name.") {
     throw new Error(`Unexpected edit message: ${await editAlert.innerText()}`);
   }
-  if (page.url().includes("saved=updated")) throw new Error("Edit Save stored a blank trainer.");
-  if ((await trainerId.inputValue()) !== beforeEdit) throw new Error("Edit Save cleared the trainer.");
-  note("unmatched Edit text stays and blocks Save");
+  if (posts !== postsBeforeEdit) throw new Error("Escape then Save posted the edit.");
+  if (page.url().includes("saved=updated")) throw new Error("Escape then Save stored the edit.");
+  if ((await trainerId.inputValue()) !== beforeEdit) throw new Error("Escape then Save cleared the trainer.");
+  note("Escape keeps an unmatched Edit name and blocks Save");
+
+  await trainer.focus();
+  await page.keyboard.press("Backspace");
+  if ((await trainer.inputValue()) !== "") throw new Error(`Edit Backspace left ${JSON.stringify(await trainer.inputValue())}`);
+  if ((await trainerId.inputValue()) !== "") throw new Error("Edit Backspace left a person selected.");
+  await page.getByRole("button", { name: "Save", exact: true }).evaluate((button) => button.click());
+  await page.getByText("Activity updated.").waitFor();
+  await page.locator("section button").filter({ hasText: "05207" }).first().click();
+  const cleared = page.locator("li").filter({ hasText: "Combo Keep" }).first();
+  if (!(await cleared.innerText()).includes("—")) throw new Error(`Edit save kept a person: ${await cleared.innerText()}`);
+  note("Backspace clears Edit and saves with no person");
 
   await page.goto(`${base}/admin/roster?store=05207`);
   await page.getByRole("button", { name: /05207/ }).click();

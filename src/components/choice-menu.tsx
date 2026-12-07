@@ -408,8 +408,6 @@ export function ComboMenu({
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      setUnresolved(false);
-      setDraft(committedLabel);
       setOpenMenu(null);
       return;
     }
@@ -444,7 +442,13 @@ export function ComboMenu({
             onChange={(event) => {
               const next = event.target.value;
               setDraft(next);
-              setUnresolved(foldComboText(next).trim() !== foldComboText(committedLabel).trim());
+              if (next.trim() === "") {
+                setUnresolved(false);
+                if (value === undefined) setUncontrolled("");
+                onChange?.("");
+              } else {
+                setUnresolved(foldComboText(next).trim() !== foldComboText(committedLabel).trim());
+              }
               if (!disabled) setOpenMenu(slot.id);
             }}
             onKeyDown={onKeyDown}
