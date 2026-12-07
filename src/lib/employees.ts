@@ -652,17 +652,15 @@ export async function suggestEmployees(query: string, storeId?: string) {
   const people = await prisma.employee.findMany({
     where: {
       active: true,
+      name: { contains: query.trim(), mode: "insensitive" },
       ...(storeId ? { storeId } : {}),
       ...(scope ? { store: scope } : {}),
     },
     include: { store: true },
     orderBy: { name: "asc" },
-    take: 40,
+    take: 8,
   });
-  return people
-    .filter((person) => employeeNameKey(person.name).includes(needle))
-    .slice(0, 8)
-    .map((person) => ({
+  return people.map((person) => ({
       id: person.id,
       name: person.name,
       position: person.position,

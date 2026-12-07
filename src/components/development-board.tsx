@@ -10,7 +10,7 @@ import {
   updateDevelopmentEntryAction,
   updateDevelopmentPersonAction,
 } from "@/app/actions";
-import { ChoiceMenu } from "@/components/choice-menu";
+import { ChoiceMenu, ComboMenu } from "@/components/choice-menu";
 import { fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { Disclosure } from "@/components/disclosure";
 import { MAPPED_POSITIONS } from "@/lib/constants";
@@ -56,16 +56,31 @@ export function DevelopmentBoard({
   const [showRemoved, setShowRemoved] = useState(false);
   const defaultStore = storeChoices.find((choice) => choice.number === store)?.id ?? (storeChoices.length === 1 ? storeChoices[0].id : "");
   const [workStoreId, setWorkStoreId] = useState(defaultStore);
-  const [nameQuery, setNameQuery] = useState("");
+  const [workStaffId, setWorkStaffId] = useState("");
+  const [nameError, setNameError] = useState("");
   const [repeats, setRepeats] = useState(false);
   const [editingEntry, setEditingEntry] = useState<string | null>(null);
   const [editStoreId, setEditStoreId] = useState(defaultStore);
+  const [editStaffId, setEditStaffId] = useState("");
   const showAll = canEdit && editing;
   const managePeople = showAll && canManageRoster;
-  const nameQueryKey = nameQuery.trim().toLowerCase();
-  const nameChoices = roster.filter(
-    (person) => person.storeId === workStoreId && person.name.toLowerCase().includes(nameQueryKey),
-  );
+
+  function peopleFor(storeId: string) {
+    return storeId ? roster.filter((person) => person.storeId === storeId) : roster;
+  }
+
+  function nameChoices(storeId: string, current?: RosterPerson) {
+    const people = peopleFor(storeId);
+    const options = people.map((person) => ({
+      value: person.id,
+      label: person.name,
+      hint: [storeId ? "" : person.storeNumber, person.position].filter(Boolean).join(" · "),
+    }));
+    if (current && !options.some((option) => option.value === current.id)) {
+      options.unshift({ value: current.id, label: current.name || "—", hint: current.position });
+    }
+    return [{ value: "", label: "—" }, ...options];
+  }
 
   function DayGroups({ people, storeId }: { people: DevelopmentPerson[]; storeId: string }) {
   const days = new Map<string, DevelopmentPerson[]>();
@@ -99,6 +114,7 @@ export function DevelopmentBoard({
                         onClick={() => {
                           setEditingEntry(person.entryId);
                           setEditStoreId(storeId);
+                          setEditStaffId(person.id);
                         }}
                       >
                         Edit
@@ -120,22 +136,29 @@ export function DevelopmentBoard({
                       name="storeId"
                       form={`edit-${person.entryId}`}
                       value={editStoreId}
-                      onChange={setEditStoreId}
+                      onChange={(next) => {
+                        setEditStoreId(next);
+                        setEditStaffId((current) => {
+                          if (!current || !next) return current;
+                          const chosen = roster.find((item) => item.id === current);
+                          return chosen && chosen.storeId !== next ? "" : current;
+                        });
+                      }}
                       options={storeChoices.map((choice) => ({ value: choice.id, label: choice.number }))}
                     />
-                    <ChoiceMenu
-                      key={`${editStoreId}:${person.entryId}`}
+                    <ComboMenu
                       label="Trainer"
                       name="staffId"
                       form={`edit-${person.entryId}`}
-                      defaultValue={person.id}
-                      options={[
-                        { value: "", label: "—" },
-                        ...roster
-                          .filter((choice) => choice.storeId === editStoreId)
-                          .map((choice) => ({ value: choice.id, label: `${choice.name}${choice.position ? ` · ${choice.position}` : ""}` })),
-                        ...(person.id && !roster.some((choice) => choice.id === person.id) ? [{ value: person.id, label: person.name || "—" }] : []),
-                      ]}
+                      value={editStaffId}
+                      onChange={(next) => {
+                        setEditStaffId(next);
+                        if (!editStoreId && next) {
+                          const chosen = roster.find((item) => item.id === next);
+                          if (chosen) setEditStoreId(chosen.storeId);
+                        }
+                      }}
+                      options={nameChoices(editStoreId, { id: person.id, name: person.name, storeId, storeNumber: "", position: person.position })}
                     />
                     <ChoiceMenu
                       label="Hours"
@@ -214,9 +237,20 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
         ) : null}
       </div>
       {addingWork && canEdit ? (
-        <form action={addDevelopmentWorkAction} className="mb-4 rounded-3xl border border-line bg-card p-4 print:hidden">
+        <form
+          action={addDevelopmentWorkAction}
+          className="mb-4 rounded-3xl border border-line bg-card p-4 print:hidden"
+          onSubmit={(event) => {
+            if (event.currentTarget.querySelector('[data-mismatch="true"]')) {
+              event.preventDefault();
+              setNameError("Pick a name from the list, or clear the name.");
+            } else {
+              setNameError("");
+            }
+          }}
+        >
           <h2 className="font-display text-2xl">Add Work</h2>
-          <p className="mt-1 text-sm text-ink/70">Records hours, a development activity, or a comment. Trainer is optional. A person can have more than one activity on the same date.</p>
+          <p className="mt-1 text-sm text-ink/70">Records hours, a development activity, or a comment. Name is optional. A person can have more than one activity on the same date.</p>
           <input type="hidden" name="returnStore" value={store} />
           <input type="hidden" name="returnPosition" value={position} />
           <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -231,34 +265,28 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
               value={workStoreId}
               onChange={(next) => {
                 setWorkStoreId(next);
-                setNameQuery("");
+                setWorkStaffId((current) => {
+                  if (!current || !next) return current;
+                  const chosen = roster.find((item) => item.id === current);
+                  return chosen && chosen.storeId !== next ? "" : current;
+                });
               }}
               options={[{ value: "", label: "Choose a Restaurant" }, ...storeChoices.map((choice) => ({ value: choice.id, label: choice.number }))]}
             />
-            <div>
-              <label className="text-sm font-semibold">
-                Search Name
-                <input
-                  className={`${fieldClass} mt-1`}
-                  value={nameQuery}
-                  placeholder="Search name"
-                  aria-label="Search name"
-                  onChange={(event) => setNameQuery(event.target.value)}
-                  disabled={!workStoreId}
-                />
-              </label>
-              <ChoiceMenu
-                key={`${workStoreId}:${nameQuery}`}
-                label="Trainer"
-                name="staffId"
-                disabled={!workStoreId}
-                defaultValue=""
-                options={[
-                  { value: "", label: "—" },
-                  ...nameChoices.map((person) => ({ value: person.id, label: `${person.name}${person.position ? ` · ${person.position}` : ""}` })),
-                ]}
-              />
-            </div>
+            <ComboMenu
+              label="Name"
+              name="staffId"
+              value={workStaffId}
+              onChange={(next) => {
+                setNameError("");
+                setWorkStaffId(next);
+                if (!workStoreId && next) {
+                  const chosen = roster.find((item) => item.id === next);
+                  if (chosen) setWorkStoreId(chosen.storeId);
+                }
+              }}
+              options={nameChoices(workStoreId)}
+            />
             <ChoiceMenu
               label="Hours"
               name="hours"
@@ -291,6 +319,11 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
                 Number of Weeks
                 <input className={`${fieldClass} mt-1 w-28`} type="number" name="weeks" min={1} max={52} defaultValue={4} required />
               </label>
+            ) : null}
+            {nameError ? (
+              <p className="text-sm text-brick" role="alert">
+                {nameError}
+              </p>
             ) : null}
             <button className={primaryButton} type="submit">
               Save Work
@@ -539,7 +572,16 @@ function hasWork(person: DevelopmentStoreWeek["people"][number]) {
               .filter((person) => person.entryId)
               .map((person) => (
                 <div key={`entry-actions-${person.entryId}`}>
-                  <form id={`edit-${person.entryId}`} action={updateDevelopmentEntryAction} />
+                  <form
+                    id={`edit-${person.entryId}`}
+                    action={updateDevelopmentEntryAction}
+                    onSubmit={(event) => {
+                      if (document.querySelector('[data-dropdown="Trainer"][data-mismatch="true"], [data-dropdown="Trainer"] [data-mismatch="true"]')) {
+                        event.preventDefault();
+                        setNameError("Pick a name from the list, or clear the name.");
+                      }
+                    }}
+                  />
                   <form
                     id={`delete-${person.entryId}`}
                     action={deleteDevelopmentEntryAction}

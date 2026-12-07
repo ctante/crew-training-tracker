@@ -63,6 +63,8 @@ export default async function RosterPage({
         notice={
           one(params.saved) === "added"
             ? "Trainer added."
+            : one(params.saved) === "name-restored"
+              ? "Restored."
             : one(params.saved) === "removed"
               ? "Trainer removed. Past weeks stay."
               : one(params.saved) === "restored"
