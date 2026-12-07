@@ -644,8 +644,8 @@ export async function developmentCsv(filters: {
   const data = await getDevelopment(filters);
   const singlePerson = filters.staffIds?.length === 1;
   const rows = singlePerson
-    ? [["Activity", "Hours", "Comments", "Date", "Status"]]
-    : [["Restaurant", "Person", "Position", "Activity", "Hours", "Comments", "Date", "Status"]];
+    ? [["Activity", "Hours", "Comments", "Date"]]
+    : [["Restaurant", "Person", "Position", "Activity", "Hours", "Comments", "Date"]];
   for (const store of data.sections) {
     for (const person of store.people) {
       if (filters.activities && !filters.activities.includes(person.trainingNeeded)) continue;
@@ -660,13 +660,13 @@ export async function developmentCsv(filters: {
       }
       rows.push(
         singlePerson
-          ? [person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", listDate(person.date), status]
-          : [store.number, person.name || "—", person.position, person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", listDate(person.date), status],
+          ? [person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", listDate(person.date)]
+          : [store.number, person.name || "—", person.position, person.trainingNeeded || "No activity", person.hours || "No hours", person.comments || "", listDate(person.date)],
       );
     }
     if (!singlePerson && !filters.activities) {
       for (const note of store.noteEntries) {
-        rows.push(["Store note", store.number, "", note.notes, "", "", listDate(note.date), ""]);
+        rows.push(["Store note", store.number, "", note.notes, "", "", listDate(note.date)]);
       }
     }
   }
