@@ -9,6 +9,7 @@ export function Shell({
   showDevelopment,
   showCrewTrainerTraining,
   showManagerTraining,
+  showEmployeeRoster,
   showAddTrainee,
   signedInLabel,
   showChangePassword,
@@ -20,6 +21,7 @@ export function Shell({
   showDevelopment: boolean;
   showCrewTrainerTraining: boolean;
   showManagerTraining: boolean;
+  showEmployeeRoster: boolean;
   showAddTrainee: boolean;
   signedInLabel: string;
   showChangePassword: boolean;
@@ -38,6 +40,7 @@ export function Shell({
           showDevelopment={showDevelopment}
           showCrewTrainerTraining={showCrewTrainerTraining}
           showManagerTraining={showManagerTraining}
+          showEmployeeRoster={showEmployeeRoster}
         />
         <div className="mt-auto space-y-3 px-5 pb-5">
           {showChangePassword ? (
@@ -90,6 +93,7 @@ export function Shell({
         showDevelopment={showDevelopment}
         showCrewTrainerTraining={showCrewTrainerTraining}
         showManagerTraining={showManagerTraining}
+        showEmployeeRoster={showEmployeeRoster}
       />
     </div>
   );

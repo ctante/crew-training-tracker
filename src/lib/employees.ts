@@ -1,7 +1,8 @@
-import { access, isFullAdmin, storeIdWhere } from "./access";
+import { access, canViewEmployeeRoster, isFullAdmin, requireEmployeeRosterWriter, storeIdWhere, type Access } from "./access";
+import { prisma } from "./db";
+import { SESSION_COOKIE, verifySessionToken } from "./session";
 import { MAPPED_POSITIONS } from "./constants";
 import { parseCsv } from "./csv";
-import { prisma } from "./db";
 import { normalizeStoreNumber } from "./format";
 
 export function employeeNameKey(name: string) {
@@ -677,8 +678,7 @@ function activeFlag(value: string | undefined) {
 }
 
 export async function importEmployeeCsv(csv: string) {
-  const who = await access();
-  if (!isFullAdmin(who)) throw new Error("Only an admin can import employees.");
+  await requireEmployeeRosterWriter();
   const snapshot = readRosterTable(parseCsv(csv)).people;
   const saved = await saveEmployeeRows(snapshot, "manual");
   await refreshRosterPositions();
@@ -733,9 +733,8 @@ async function saveEmployeeRows(
   return { added, updated, ...linked };
 }
 
-export async function addEmployee(input: { storeId: string; name: string; position: string }) {
-  const who = await access();
-  if (!isFullAdmin(who)) throw new Error("Only an admin can change the employee roster.");
+export async function addEmployee(input: { storeId: string; name: string; position: string }, scope?: Access) {
+  await requireEmployeeRosterWriter(scope);
   const name = input.name.trim().replace(/\s+/g, " ");
   if (name.length < 2) throw new Error("Enter a name.");
   const store = await prisma.store.findUnique({ where: { id: input.storeId } });
@@ -750,9 +749,8 @@ export async function addEmployee(input: { storeId: string; name: string; positi
   return linkEmployees();
 }
 
-export async function updateEmployee(id: string, input: { name: string; position: string; storeId: string }) {
-  const who = await access();
-  if (!isFullAdmin(who)) throw new Error("Only an admin can change the employee roster.");
+export async function updateEmployee(id: string, input: { name: string; position: string; storeId: string }, scope?: Access) {
+  await requireEmployeeRosterWriter(scope);
   const current = await prisma.employee.findUnique({ where: { id } });
   if (!current) throw new Error("That employee is not on the roster.");
   const name = input.name.trim().replace(/\s+/g, " ");
@@ -770,9 +768,8 @@ export async function updateEmployee(id: string, input: { name: string; position
   return linkEmployees();
 }
 
-export async function setEmployeeActive(id: string, active: boolean) {
-  const who = await access();
-  if (!isFullAdmin(who)) throw new Error("Only an admin can change the employee roster.");
+export async function setEmployeeActive(id: string, active: boolean, scope?: Access) {
+  await requireEmployeeRosterWriter(scope);
   await prisma.employee.update({ where: { id }, data: { active } });
 }
 
@@ -831,8 +828,7 @@ export async function recentRosterNotes() {
 }
 
 export async function dismissRosterCorrections() {
-  const who = await access();
-  if (!isFullAdmin(who)) throw new Error("Only an admin can dismiss roster corrections.");
+  await requireEmployeeRosterWriter();
   const dismissedAt = new Date();
   await prisma.rosterCorrectionDismissal.upsert({
     where: { id: "roster" },
@@ -893,8 +889,31 @@ export function employeeOnRosterList(active: boolean, list: RosterList) {
   return true;
 }
 
-export async function listEmployees() {
-  const who = await access();
-  if (!isFullAdmin(who)) throw new Error("Only an admin can open the employee roster.");
-  return prisma.employee.findMany({ include: { store: true }, orderBy: [{ store: { number: "asc" } }, { name: "asc" }] });
+export async function employeeRosterWriteBlocked(cookieHeader: string | null) {
+  const pattern = new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([^;]+)`);
+  const match = pattern.exec(cookieHeader ?? "");
+  let token: string | null = null;
+  if (match) {
+    try {
+      token = decodeURIComponent(match[1]);
+    } catch {
+      token = match[1];
+    }
+  }
+  const session = await verifySessionToken(token);
+  if (!session || session.role === "admin" || session.role === "owner") return false;
+  if (session.role !== "user") return true;
+  const user = await prisma.appUser.findUnique({ where: { id: session.userId }, select: { role: true } });
+  return user?.role !== "ADMIN";
+}
+
+export async function listEmployees(scope?: Access) {
+  const who = scope ?? (await access());
+  if (!canViewEmployeeRoster(who)) throw new Error("You cannot open the employee roster.");
+  const stores = storeIdWhere(who);
+  return prisma.employee.findMany({
+    where: stores ? { storeId: stores.id } : undefined,
+    include: { store: true },
+    orderBy: [{ store: { number: "asc" } }, { name: "asc" }],
+  });
 }

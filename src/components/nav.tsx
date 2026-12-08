@@ -14,15 +14,17 @@ export function SideNav({
   showDevelopment = true,
   showCrewTrainerTraining = false,
   showManagerTraining = false,
+  showEmployeeRoster = false,
 }: {
   showAdmin?: boolean;
   showReports?: boolean;
   showDevelopment?: boolean;
   showCrewTrainerTraining?: boolean;
   showManagerTraining?: boolean;
+  showEmployeeRoster?: boolean;
 }) {
   const pathname = usePathname();
-  const nodes = visibleNodes({ showAdmin, showReports, showDevelopment, showCrewTrainerTraining, showManagerTraining });
+  const nodes = visibleNodes({ showAdmin, showReports, showDevelopment, showCrewTrainerTraining, showManagerTraining, showEmployeeRoster });
   const hrefs = nodes.flatMap((node) => (node.kind === "link" ? [node.href] : node.items.map((item) => item.href)));
   const activeHref = activeNavHref(pathname, hrefs);
   const activeGroup = nodes.find((node) => node.kind === "group" && node.items.some((item) => item.href === activeHref))?.label ?? "";
@@ -89,12 +91,14 @@ export function TabNav({
   showDevelopment = true,
   showCrewTrainerTraining = false,
   showManagerTraining = false,
+  showEmployeeRoster = false,
 }: {
   showAdmin?: boolean;
   showReports?: boolean;
   showDevelopment?: boolean;
   showCrewTrainerTraining?: boolean;
   showManagerTraining?: boolean;
+  showEmployeeRoster?: boolean;
 }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -111,6 +115,7 @@ export function TabNav({
             showDevelopment={showDevelopment}
             showCrewTrainerTraining={showCrewTrainerTraining}
             showManagerTraining={showManagerTraining}
+            showEmployeeRoster={showEmployeeRoster}
           />
         </div>
       ) : null}
@@ -132,6 +137,7 @@ function visibleNodes(flags: {
   showDevelopment: boolean;
   showCrewTrainerTraining: boolean;
   showManagerTraining: boolean;
+  showEmployeeRoster: boolean;
 }): NavNode[] {
   return MAIN_NAV.filter((node) => {
     if (node.gate === "admin") return flags.showAdmin;
@@ -139,6 +145,7 @@ function visibleNodes(flags: {
     if (node.gate === "development") return flags.showDevelopment;
     if (node.gate === "crewTrainerTraining") return flags.showCrewTrainerTraining;
     if (node.gate === "managerTraining") return flags.showManagerTraining;
+    if (node.gate === "employeeRoster") return flags.showEmployeeRoster;
     return true;
   });
 }
