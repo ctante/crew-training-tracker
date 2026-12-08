@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { notFound, redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import { prisma } from "./db";
 import {
   effectivePermissions,
@@ -9,6 +9,7 @@ import {
   permissionLabel,
   roleDefaults,
   selectedKeys,
+  VIEW_EMPLOYEE_ROSTER_SEEN,
   type Permission,
   type PermissionMap,
   type RoleDefaultMap,
@@ -65,7 +66,7 @@ export function adminSections(who: Access) {
     allows(who, "users") || isFullAdmin(who) ? { href: "/admin/users", label: "Users" } : null,
     isFullAdmin(who) ? { href: "/admin/permissions", label: "Role Defaults" } : null,
     allows(who, "roster_import") ? { href: "/admin/roster", label: "Trainer / Manager" } : null,
-    isFullAdmin(who) ? { href: "/admin/employees", label: "Employee Roster" } : null,
+    canViewEmployeeRoster(who) ? { href: "/admin/employees", label: "Employee Roster" } : null,
     allows(who, "modules") ? { href: "/admin/modules", label: "Modules" } : null,
     allows(who, "sign_off") ? { href: "/trainees/sign-off", label: "Bulk Sign-Off" } : null,
     isFullAdmin(who) ? { href: "/admin/development", label: "Development Activity" } : null,
@@ -95,6 +96,14 @@ export function canSeeManyStores(who: Access) {
 
 export function canOpenAdmin(who: Access) {
   return ADMIN_KEYS.some((key) => allows(who, key));
+}
+
+export function canViewEmployeeRoster(who: Access) {
+  return isFullAdmin(who) || allows(who, "view_employee_roster");
+}
+
+export function showEmployeeRosterLink(who: Access) {
+  return canViewEmployeeRoster(who) && !canOpenAdmin(who);
 }
 
 export function seesStoreId(who: Access, storeId: string) {
@@ -195,7 +204,24 @@ export async function loadRoleDefaults(): Promise<RoleDefaultMap> {
   for (const row of rows) {
     if (!isUserRole(row.role) || row.role === "ADMIN" || !Array.isArray(row.permissions)) continue;
     const role: Exclude<UserRole, "ADMIN"> = row.role;
-    map[role] = row.permissions.filter((item: unknown): item is Permission => typeof item === "string" && isPermission(item));
+    const raw = row.permissions.filter((item: unknown): item is string => typeof item === "string");
+    const stored = raw.filter((item): item is Permission => isPermission(item));
+    const seen = raw.includes(VIEW_EMPLOYEE_ROSTER_SEEN);
+    const grantsRoster = role === "MANAGER" || role === "SUPERVISOR";
+    let permissions = stored;
+    if (grantsRoster && !seen && !stored.includes("view_employee_roster")) {
+      permissions = [...stored, "view_employee_roster"];
+      await prisma.roleDefault.update({
+        where: { role },
+        data: { permissions: [...permissions, VIEW_EMPLOYEE_ROSTER_SEEN] },
+      });
+    } else if (grantsRoster && !seen) {
+      await prisma.roleDefault.update({
+        where: { role },
+        data: { permissions: [...stored, VIEW_EMPLOYEE_ROSTER_SEEN] },
+      });
+    }
+    map[role] = permissions;
   }
   return map;
 }
@@ -264,6 +290,12 @@ async function resolveUserSession(userId: string, version: number): Promise<Acce
 export async function requireAdmin(scope?: Access) {
   const who = scope ?? (await access());
   if (!isFullAdmin(who)) redirect("/");
+  return who;
+}
+
+export async function requireEmployeeRosterWriter(scope?: Access) {
+  const who = scope ?? (await access());
+  if (!isFullAdmin(who)) forbidden();
   return who;
 }
 

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import {
   createStaff,
   markModuleLinkOk,
@@ -30,7 +30,7 @@ import {
 } from "@/lib/data";
 import { access, canChangeOwnPassword, loadRoleDefaults, requireAdmin } from "@/lib/access";
 import { changeOwnerPassword } from "@/lib/owner";
-import { effectivePermissions, isPermission, isUserRole, type Permission, type UserRole } from "@/lib/permissions";
+import { effectivePermissions, isPermission, isUserRole, roleDefaults, type Permission, type PermissionMap, type UserRole } from "@/lib/permissions";
 import {
   addDevelopmentPerson,
   addDevelopmentTask,
@@ -508,6 +508,7 @@ export async function dismissRosterCorrectionsAction(formData: FormData) {
   try {
     await dismissRosterCorrections();
   } catch (error) {
+    unstable_rethrow(error);
     redirect(employeePath(formData, { error: message(error) }));
   }
   refreshAll();
@@ -522,6 +523,7 @@ export async function addEmployeeAction(formData: FormData) {
       position: String(formData.get("position") || ""),
     });
   } catch (error) {
+    unstable_rethrow(error);
     redirect(employeePath(formData, { error: message(error) }));
   }
   refreshAll();
@@ -536,6 +538,7 @@ export async function updateEmployeeAction(formData: FormData) {
       position: String(formData.get("position") || ""),
     });
   } catch (error) {
+    unstable_rethrow(error);
     redirect(employeePath(formData, { error: message(error) }));
   }
   refreshAll();
@@ -546,6 +549,7 @@ export async function deactivateEmployeeAction(formData: FormData) {
   try {
     await setEmployeeActive(String(formData.get("id") || ""), false);
   } catch (error) {
+    unstable_rethrow(error);
     redirect(employeePath(formData, { error: message(error) }));
   }
   refreshAll();
@@ -556,6 +560,7 @@ export async function activateEmployeeAction(formData: FormData) {
   try {
     await setEmployeeActive(String(formData.get("id") || ""), true);
   } catch (error) {
+    unstable_rethrow(error);
     redirect(employeePath(formData, { error: message(error) }));
   }
   refreshAll();
@@ -570,6 +575,7 @@ export async function importEmployeesAction(formData: FormData) {
     const result = await importEmployeeCsv(await file.text());
     notice = `${result.added} added, ${result.updated} updated.`;
   } catch (error) {
+    unstable_rethrow(error);
     redirect(employeePath(formData, { error: message(error) }));
   }
   refreshAll();
@@ -593,10 +599,7 @@ export async function signInAction(input: { login?: string; password: string; ne
     const defaults = await loadRoleDefaults();
     const permissions =
       account && isUserRole(account.role) ? effectivePermissions(account.role, account.permissionOverrides, defaults) : null;
-    const opensAdmin = Boolean(
-      permissions && (permissions.users || permissions.modules || permissions.roster_import || permissions.store_logins),
-    );
-    redirect(!opensAdmin && nextPath.startsWith("/admin") ? HOME_PATH : nextPath);
+    redirect(blockAdminNext(permissions, nextPath) ? HOME_PATH : nextPath);
   }
   const match = await matchLogin(input.password);
   if (!match) return { error: "That password does not match." };
@@ -607,7 +610,16 @@ export async function signInAction(input: { login?: string; password: string; ne
     ),
     sessionCookieOptions(),
   );
-  redirect(match.role === "user" && nextPath.startsWith("/admin") ? HOME_PATH : nextPath);
+  const blankPermissions = match.role === "user" ? roleDefaults("USER") : null;
+  redirect(match.role === "user" && blockAdminNext(blankPermissions, nextPath) ? HOME_PATH : nextPath);
+}
+
+function blockAdminNext(permissions: PermissionMap | null, nextPath: string) {
+  if (!nextPath.startsWith("/admin")) return false;
+  const opensAdmin = Boolean(permissions && (permissions.users || permissions.modules || permissions.roster_import || permissions.store_logins));
+  if (opensAdmin) return false;
+  const roster = nextPath === "/admin/employees" || nextPath.startsWith("/admin/employees?");
+  return !(roster && permissions?.view_employee_roster);
 }
 
 export async function saveUserAction(input: UserDraft) {

@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { parseCsv } from "@/lib/csv";
-import { mapJobTitle, readRosterTable, rosterCsvBody, syncEmployeeSnapshot } from "@/lib/employees";
+import { employeeRosterWriteBlocked, mapJobTitle, readRosterTable, rosterCsvBody, syncEmployeeSnapshot } from "@/lib/employees";
 import { safeEqual } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
+  if (await employeeRosterWriteBlocked(request.headers.get("cookie"))) {
+    return NextResponse.json({ ok: false, error: "Only an Owner or Admin can change the employee roster." }, { status: 403 });
+  }
   const expected = process.env.SYNC_TOKEN;
   if (!expected) {
     return NextResponse.json({ ok: false, error: "Roster sync is not configured." }, { status: 503 });

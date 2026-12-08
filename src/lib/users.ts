@@ -4,12 +4,14 @@ import { hashPassword, verifyPassword } from "./passwords";
 import { allows, isFullAdmin, preserveAdminGrants, seesStoreId, type Access } from "./access";
 import {
   effectivePermissions,
+  isPermission,
   isUserRole,
   offersPasswordReset,
   overridesFor,
   type Permission,
   type PermissionMap,
   type RoleDefaultMap,
+  VIEW_EMPLOYEE_ROSTER_SEEN,
   type UserRole,
 } from "./permissions";
 
@@ -308,11 +310,18 @@ export async function resetUserPermissions(actor: Access, userId: string) {
 export async function saveRoleDefaults(actor: Access, role: UserRole, keys: Permission[]) {
   if (!isFullAdmin(actor)) throw new Error("Only an Admin can change role defaults.");
   if (role === "ADMIN") throw new Error("Admins always keep every permission. Change an Admin on that person's account.");
-  const clean = [...new Set(keys)];
+  const clean = [...new Set(keys.filter((key) => isPermission(key)))];
+  const previous = await prisma.roleDefault.findUnique({ where: { role } });
+  const raw = Array.isArray(previous?.permissions) ? previous.permissions : [];
+  const markers = raw.filter((item): item is string => typeof item === "string" && item.startsWith("__seen_"));
+  if ((role === "MANAGER" || role === "SUPERVISOR") && !markers.includes(VIEW_EMPLOYEE_ROSTER_SEEN)) {
+    markers.push(VIEW_EMPLOYEE_ROSTER_SEEN);
+  }
+  const permissions = [...clean, ...markers];
   await prisma.roleDefault.upsert({
     where: { role },
-    create: { role, permissions: clean },
-    update: { permissions: clean },
+    create: { role, permissions },
+    update: { permissions },
   });
 }
 

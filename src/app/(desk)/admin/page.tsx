@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { resetSampleAction } from "@/app/actions";
 import { AdminNav } from "@/components/admin-nav";
 import { Flash, PageHeader } from "@/components/ui";
-import { access, allows, isFullAdmin } from "@/lib/access";
+import { access, allows, canOpenAdmin, canViewEmployeeRoster, isFullAdmin } from "@/lib/access";
 import { one } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -61,7 +62,11 @@ export default async function AdminPage({
 }) {
   const params = await searchParams;
   const who = await access();
-  const visible = tiles.filter((tile) => (tile.show === "admin" ? isFullAdmin(who) : allows(who, tile.show)));
+  if (!canOpenAdmin(who)) redirect(canViewEmployeeRoster(who) ? "/admin/employees" : "/");
+  const visible = tiles.filter((tile) => {
+    if (tile.href === "/admin/employees") return canViewEmployeeRoster(who);
+    return tile.show === "admin" ? isFullAdmin(who) : allows(who, tile.show);
+  });
 
   return (
     <div>

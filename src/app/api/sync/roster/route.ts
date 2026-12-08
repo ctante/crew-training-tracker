@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { employeeRosterWriteBlocked } from "@/lib/employees";
 import { safeEqual } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,9 @@ const retired = {
 };
 
 export async function POST(request: Request) {
+  if (await employeeRosterWriteBlocked(request.headers.get("cookie"))) {
+    return NextResponse.json({ ok: false, error: "Only an Owner or Admin can change the employee roster." }, { status: 403 });
+  }
   const expected = process.env.SYNC_TOKEN;
   if (!expected) {
     return NextResponse.json({ ok: false, error: "Roster sync is not configured." }, { status: 503 });
