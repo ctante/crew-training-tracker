@@ -91,6 +91,13 @@ export const PERMISSIONS = [
     adminGrant: true,
   },
   {
+    key: "view_employee_roster",
+    label: "View Employee Roster",
+    detail: "See the employee list for the restaurants this person can open. Adding, editing, importing, and syncing stay with an Owner or Admin.",
+    group: "Admin",
+    adminGrant: true,
+  },
+  {
     key: "roster_import",
     label: "Manage roster and import",
     detail: "Add, edit, and remove people on the development roster, and import bulk progress.",
@@ -118,12 +125,14 @@ export type UserRole = "ADMIN" | "SUPERVISOR" | "MANAGER" | "USER";
 
 export const USER_ROLES: UserRole[] = ["ADMIN", "SUPERVISOR", "MANAGER", "USER"];
 
+export const VIEW_EMPLOYEE_ROSTER_SEEN = "__seen_view_employee_roster";
+
 const ALL_KEYS = PERMISSIONS.map((item) => item.key);
 
 export const CODE_ROLE_DEFAULTS: Record<UserRole, Permission[]> = {
   USER: ["sign_off"],
-  MANAGER: ["sign_off", "schedule", "trainees_edit", "reports", "export", "view_development"],
-  SUPERVISOR: ["sign_off", "schedule", "trainees_edit", "reports", "export", "view_development", "view_stores", "users"],
+  MANAGER: ["sign_off", "schedule", "trainees_edit", "reports", "export", "view_development", "view_employee_roster"],
+  SUPERVISOR: ["sign_off", "schedule", "trainees_edit", "reports", "export", "view_development", "view_stores", "users", "view_employee_roster"],
   ADMIN: [...ALL_KEYS],
 };
 
@@ -206,12 +215,12 @@ export const ROLE_SUMMARIES: { role: UserRole; title: string; text: string }[] =
   {
     role: "MANAGER",
     title: "Manager",
-    text: "Everything a User can do, plus scheduling, adding trainees, reports, and viewing the development week, for one restaurant.",
+    text: "Everything a User can do, plus scheduling, adding trainees, reports, viewing the development week, and a read-only Employee Roster, for one restaurant.",
   },
   {
     role: "SUPERVISOR",
     title: "Supervisor",
-    text: "Everything a Manager can do, across the restaurants assigned here, plus managing Managers and Users for those restaurants.",
+    text: "Everything a Manager can do, across the restaurants assigned here, plus a read-only Employee Roster for those restaurants and managing Managers and Users.",
   },
   {
     role: "ADMIN",

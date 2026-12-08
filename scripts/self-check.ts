@@ -4,14 +4,14 @@ import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrain
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
 import { getReports, listDate, reportCsv, reportPdf } from "../src/lib/reports";
-import { chooseDisplayName, employeeOnRosterList, isPlaceholderName, linkEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, rosterNamesLikelySame, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
+import { addEmployee, chooseDisplayName, employeeOnRosterList, isPlaceholderName, linkEmployees, listEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, rosterNamesLikelySame, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { addDays, daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
 import { activeNavHref, navigationLabels } from "../src/lib/navigation";
 import { COMING_SOON_TITLE } from "../src/components/coming-soon";
 import { HELP_GUIDES } from "../src/lib/help";
 import { addDevelopmentPerson, addDevelopmentWork, convertHours, copyDevelopmentWeek, deactivateDevelopmentPerson, deleteDevelopmentEntry, developmentCsv, developmentDayHeading, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentEntry, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
-import { adminSections, allows, requirePermission } from "../src/lib/access";
+import { adminSections, allows, canOpenAdmin, canViewEmployeeRoster, requirePermission, showEmployeeRosterLink } from "../src/lib/access";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, overridesFor, PERMISSIONS, roleDefaults } from "../src/lib/permissions";
 import { changeOwnerPassword } from "../src/lib/owner";
 import { matchUserLogin, resetAppUserPassword, saveAppUser } from "../src/lib/users";
@@ -82,6 +82,8 @@ async function main() {
     ),
     false,
   );
+  assert.equal(navigationLabels().some((item) => item.label === "Employee Roster"), false);
+  assert.equal(navigationLabels({ employeeRoster: true }).some((item) => item.label === "Employee Roster"), true);
   assert.equal(navigationLabels({ crewTrainerTraining: true, managerTraining: false }).some((item) => item.label === "Crew Trainer Training"), true);
   assert.equal(navigationLabels({ crewTrainerTraining: true, managerTraining: false }).some((item) => item.label === "Manager Training"), false);
   assert.equal(COMING_SOON_TITLE, "Coming Soon");
@@ -899,6 +901,66 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(roleDefaults("SUPERVISOR").view_stores, true);
     assert.equal(roleDefaults("SUPERVISOR").modules, false);
     assert.equal(roleDefaults("ADMIN").store_logins, true);
+    assert.equal(roleDefaults("USER").view_employee_roster, false);
+    assert.equal(roleDefaults("MANAGER").view_employee_roster, true);
+    assert.equal(roleDefaults("SUPERVISOR").view_employee_roster, true);
+    assert.equal(roleDefaults("ADMIN").view_employee_roster, true);
+    const rosterManager = {
+      role: "manager" as const,
+      userId: "roster-manager",
+      name: "Roster Manager",
+      storeId: storeA.id,
+      storeNumber: storeA.number,
+      permissions: roleDefaults("MANAGER"),
+    };
+    const rosterSupervisor = {
+      role: "supervisor" as const,
+      userId: "roster-supervisor",
+      name: "Roster Supervisor",
+      storeIds: [storeA.id, storeB.id],
+      storeNumbers: [storeA.number, storeB.number],
+      permissions: roleDefaults("SUPERVISOR"),
+    };
+    const rosterUser = {
+      role: "user" as const,
+      userId: "roster-user",
+      name: "Roster User",
+      storeId: storeA.id,
+      storeNumber: storeA.number,
+      permissions: roleDefaults("USER"),
+    };
+    const rosterStore = { role: "store" as const, storeId: storeA.id, storeNumber: storeA.number, permissions: roleDefaults("USER") };
+    assert.equal(canViewEmployeeRoster(rosterManager), true);
+    assert.equal(canViewEmployeeRoster(rosterSupervisor), true);
+    assert.equal(canViewEmployeeRoster({ role: "owner", permissions: roleDefaults("ADMIN") }), true);
+    assert.equal(canViewEmployeeRoster(rosterUser), false);
+    assert.equal(canViewEmployeeRoster(rosterStore), false);
+    assert.equal(canOpenAdmin(rosterManager), false);
+    assert.equal(canOpenAdmin(rosterSupervisor), true);
+    assert.equal(showEmployeeRosterLink(rosterManager), true);
+    assert.equal(showEmployeeRosterLink(rosterSupervisor), false);
+    assert.equal(showEmployeeRosterLink({ role: "admin", permissions: roleDefaults("ADMIN") }), false);
+    assert.equal(adminSections(rosterManager).some((link) => link.href === "/admin/employees"), true);
+    assert.equal(adminSections(rosterManager).some((link) => link.href === "/admin/users"), false);
+    assert.equal(adminSections(rosterSupervisor).some((link) => link.href === "/admin/employees"), true);
+    assert.equal(adminSections(rosterSupervisor).some((link) => link.href === "/admin/modules"), false);
+    const rosterName = "Roster Read Only";
+    await prisma.employee.deleteMany({ where: { name: rosterName } });
+    await prisma.employee.create({ data: { storeId: storeA.id, name: rosterName, position: "Crew", source: "manual", active: true } });
+    await prisma.employee.create({ data: { storeId: storeB.id, name: rosterName, position: "Crew", source: "manual", active: true } });
+    const managerRows = await listEmployees(rosterManager);
+    assert.deepEqual(
+      managerRows.filter((row) => row.name === rosterName).map((row) => row.store.number),
+      [storeA.number],
+    );
+    const supervisorRows = await listEmployees(rosterSupervisor);
+    assert.deepEqual(
+      supervisorRows.filter((row) => row.name === rosterName).map((row) => row.store.number).sort(),
+      [storeA.number, storeB.number].sort(),
+    );
+    await assert.rejects(() => addEmployee({ storeId: storeA.id, name: "Roster Blocked", position: "Crew" }, rosterManager));
+    assert.equal(await prisma.employee.count({ where: { name: "Roster Blocked" } }), 0);
+    await prisma.employee.deleteMany({ where: { name: rosterName } });
     const granted = effectivePermissions("USER", { schedule: true });
     assert.equal(granted.schedule, true);
     assert.deepEqual(overridesFor("USER", granted), { schedule: true });

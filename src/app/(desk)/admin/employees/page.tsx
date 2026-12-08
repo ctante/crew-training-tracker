@@ -7,7 +7,7 @@ import { EmployeeNameField } from "@/components/employee-name-field";
 import { ChoiceMenu } from "@/components/choice-menu";
 import { PositionSelect } from "@/components/position-select";
 import { Flash, PageHeader, fieldClass, ghostButton, primaryButton } from "@/components/ui";
-import { access, isFullAdmin } from "@/lib/access";
+import { access, canOpenAdmin, canViewEmployeeRoster, isFullAdmin } from "@/lib/access";
 import { employeeOnRosterList, listEmployees, positionChoices, recentRosterNotes, rosterList, rosterListParam } from "@/lib/employees";
 import { listStoreChoices } from "@/lib/data";
 import { one, storeLabel } from "@/lib/format";
@@ -22,13 +22,14 @@ export default async function EmployeesPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const who = await access();
-  if (!isFullAdmin(who)) redirect("/");
+  if (!canViewEmployeeRoster(who)) redirect("/");
+  const canEdit = isFullAdmin(who);
   const params = await searchParams;
   const [people, stores, positions, notes] = await Promise.all([
     listEmployees(),
     listStoreChoices(),
-    positionChoices(),
-    recentRosterNotes(),
+    canEdit ? positionChoices() : Promise.resolve([]),
+    canEdit ? recentRosterNotes() : Promise.resolve([]),
   ]);
   const storeFilter = one(params.store);
   const positionFilter = one(params.position);
@@ -51,11 +52,15 @@ export default async function EmployeesPage({
 
   return (
     <div>
-      <AdminNav current="/admin/employees" />
+      {canOpenAdmin(who) ? <AdminNav current="/admin/employees" /> : null}
       <PageHeader
-        kicker="Admin"
+        kicker={canEdit ? "Admin" : "Roster"}
         title="Employee Roster"
-        description="Inactive employees stay saved, including training under their name. They stay off the board, trainees, schedule, reports, development, and sign-off. People can show Active, Active and Inactive, or Only Inactive."
+        description={
+          canEdit
+            ? "Inactive employees stay saved, including training under their name. They stay off the board, trainees, schedule, reports, development, and sign-off. People can show Active, Active and Inactive, or Only Inactive."
+            : "The employees at the restaurants you can open. This list is read only. An Owner or Admin changes it."
+        }
       />
       <Flash
         error={one(params.error)}
@@ -103,6 +108,7 @@ export default async function EmployeesPage({
           Apply
         </button>
       </form>
+      {canEdit ? (
       <form action={addEmployeeAction} className="mb-6 rounded-3xl border border-line bg-card p-4">
         <h2 className="font-display text-2xl">Add Employee</h2>
         <input type="hidden" name="returnStore" value={storeFilter} />
@@ -124,6 +130,8 @@ export default async function EmployeesPage({
           </button>
         </div>
       </form>
+      ) : null}
+      {canEdit ? (
       <details className="mb-6 rounded-3xl border border-line bg-card p-4">
         <summary className="disclosure font-semibold">Import CSV</summary>
         <p className="mt-2 text-sm text-ink/70">
@@ -140,7 +148,8 @@ export default async function EmployeesPage({
           </button>
         </form>
       </details>
-      {notes.length ? (
+      ) : null}
+      {canEdit && notes.length ? (
         <section className="mb-6 rounded-3xl border border-line bg-card p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-2xl">Recent Roster Corrections</h2>
@@ -171,7 +180,7 @@ export default async function EmployeesPage({
           sections={groups.map((group) => ({
             id: group.store.id,
             title: storeLabel(group.store.number),
-            count: `${group.people.length} employee${group.people.length === 1 ? "" : "s"}`,
+            count: `${group.people.length} ${group.people.length === 1 ? "Employee" : "Employees"}`,
             body: (
               <table className="w-full text-sm">
                 <thead>
@@ -179,7 +188,7 @@ export default async function EmployeesPage({
                     <th className="py-2 pr-3 font-semibold">Store</th>
                     <th className="py-2 pr-3 font-semibold">Name</th>
                     <th className="py-2 pr-3 font-semibold">Position</th>
-                    <th className="py-2 font-semibold"> </th>
+                    {canEdit ? <th className="py-2 font-semibold"> </th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -187,20 +196,29 @@ export default async function EmployeesPage({
                     <tr key={person.id} className="border-b border-line/70">
                       <td className="py-2 pr-3 align-top">{person.store.number}</td>
                       <td className="py-2 pr-3 align-top">
-                        <form id={`employee-${person.id}`} action={updateEmployeeAction} className="flex flex-wrap gap-2">
-                          <input type="hidden" name="id" value={person.id} />
-                          <input type="hidden" name="storeId" value={person.storeId} />
-                          <input type="hidden" name="returnStore" value={storeFilter} />
-                          <input type="hidden" name="returnPosition" value={positionFilter} />
-                          <input type="hidden" name="returnQ" value={one(params.q)} />
-                          {inactiveValue ? <input type="hidden" name="inactive" value={inactiveValue} /> : null}
-                          <input className={fieldClass} name="name" defaultValue={person.name} required />
-                        </form>
-                        {person.active ? "" : <span className="text-xs font-semibold text-ink/50">Inactive</span>}
+                        {canEdit ? (
+                          <form id={`employee-${person.id}`} action={updateEmployeeAction} className="flex flex-wrap gap-2">
+                            <input type="hidden" name="id" value={person.id} />
+                            <input type="hidden" name="storeId" value={person.storeId} />
+                            <input type="hidden" name="returnStore" value={storeFilter} />
+                            <input type="hidden" name="returnPosition" value={positionFilter} />
+                            <input type="hidden" name="returnQ" value={one(params.q)} />
+                            {inactiveValue ? <input type="hidden" name="inactive" value={inactiveValue} /> : null}
+                            <input className={fieldClass} name="name" defaultValue={person.name} required />
+                          </form>
+                        ) : (
+                          <span>{person.name}</span>
+                        )}
+                        {person.active ? "" : <span className="ml-2 text-xs font-semibold text-ink/50">Inactive</span>}
                       </td>
                       <td className="py-2 pr-3 align-top">
-                        <PositionSelect name="position" positions={positions} defaultValue={person.position} form={`employee-${person.id}`} required />
+                        {canEdit ? (
+                          <PositionSelect name="position" positions={positions} defaultValue={person.position} form={`employee-${person.id}`} required />
+                        ) : (
+                          person.position
+                        )}
                       </td>
+                      {canEdit ? (
                       <td className="py-2 align-top">
                         <div className="flex flex-wrap gap-2">
                           <button className={ghostButton} type="submit" form={`employee-${person.id}`}>
@@ -231,6 +249,7 @@ export default async function EmployeesPage({
                           )}
                         </div>
                       </td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>

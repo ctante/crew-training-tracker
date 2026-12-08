@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   // Schedules and checkboxes come from the live database, so pages render
   // per request instead of a cached shell.
   cacheComponents: false,
+  experimental: {
+    authInterrupts: true,
+  },
   serverExternalPackages: ["@prisma/client", "prisma"],
   outputFileTracingIncludes: {
     "/help/[file]": ["./content/help/**/*"],
