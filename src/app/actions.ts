@@ -212,7 +212,7 @@ export async function saveModuleAction(input: {
   link: string;
   videoTitles: string;
   note: string;
-  spanishManual?: { name: string; videoTitles: string; note: string };
+  spanishManual?: { name: string; videoTitles: string; note: string; link?: string };
 }) {
   try {
     const result = await updateModuleTemplate(input.id, input);

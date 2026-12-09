@@ -1,8 +1,18 @@
+import { linkHasDriveResource } from "./drive";
+
 export type ModuleText = {
   name: string;
   videoTitles: string;
   note: string;
 };
+
+export function spanishLinkAfterEnglish(input: { englishLink: string; spanishLink: string; previousEnglishLink: string }): string {
+  const spanish = input.spanishLink.trim();
+  if (!spanish) return input.englishLink;
+  if (linkHasDriveResource(spanish)) return input.spanishLink;
+  if (spanish !== input.previousEnglishLink.trim()) return input.spanishLink;
+  return input.englishLink;
+}
 
 export function spanishTextUpdate(input: {
   manual: boolean;
@@ -12,8 +22,11 @@ export function spanishTextUpdate(input: {
   previousEnglishLink: string;
   translated: ModuleText | null;
 }): { text: ModuleText; link: string; warning?: string; manual: boolean } {
-  const ownLink = input.spanish.link.trim() !== "" && input.spanish.link.trim() !== input.previousEnglishLink.trim();
-  const link = ownLink ? input.spanish.link : input.english.link;
+  const link = spanishLinkAfterEnglish({
+    englishLink: input.english.link,
+    spanishLink: input.spanish.link,
+    previousEnglishLink: input.previousEnglishLink,
+  });
   if (input.manual && !input.force) {
     return { text: input.spanish, link, manual: true };
   }
