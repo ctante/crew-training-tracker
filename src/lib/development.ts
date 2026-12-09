@@ -25,6 +25,7 @@ export {
   developmentDurationLabel,
   developmentHours,
   developmentDayHeading,
+  boardWeekLabel,
   dueWeekLabel,
   formatHourTotal,
   mondayOf,

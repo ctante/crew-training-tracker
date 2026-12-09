@@ -65,12 +65,20 @@ export function developmentDayHeading(iso: string) {
   return `${weekday}, ${MONTH_SHORT[(month || 1) - 1]} ${day}`;
 }
 
-export function dueWeekLabel(start: string): string {
-  const monday = mondayOf(start);
-  const [year, month, day] = monday.split("-").map(Number);
+function weekDayStamp(iso: string): string {
+  const [year, month, day] = iso.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   const weekday = WEEKDAY[date.getUTCDay()] ?? "Mon";
-  return `Week of ${weekday} ${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
+  return `${weekday} ${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
+}
+
+export function dueWeekLabel(start: string): string {
+  return `Week of ${weekDayStamp(mondayOf(start))}`;
+}
+
+export function boardWeekLabel(start: string): string {
+  const monday = mondayOf(start);
+  return `Week of ${weekDayStamp(monday)} – ${weekDayStamp(addDays(monday, 6))}`;
 }
 
 export function nextWeek(current: string): string {
