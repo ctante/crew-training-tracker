@@ -22,8 +22,10 @@ import { addDays, normalizeStoreNumber, todayIso } from "./format";
 export {
   HOUR_CHOICES,
   convertHours,
+  developmentDurationLabel,
   developmentHours,
   developmentDayHeading,
+  boardWeekLabel,
   dueWeekLabel,
   formatHourTotal,
   mondayOf,

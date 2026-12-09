@@ -4,7 +4,7 @@ import { copyDevelopmentAction, importDevelopmentAction } from "@/app/actions";
 import { ChoiceMenu } from "@/components/choice-menu";
 import { DevelopmentBoard } from "@/components/development-board";
 import { Flash, PageHeader, fieldClass, ghostButton, primaryButton } from "@/components/ui";
-import { getDevelopment, mondayOf } from "@/lib/development";
+import { boardWeekLabel, getDevelopment, mondayOf } from "@/lib/development";
 import { positionChoices } from "@/lib/employees";
 import { one, withParams } from "@/lib/format";
 
@@ -38,7 +38,8 @@ export default async function DevelopmentPage({
       <PageHeader
         kicker="Manager Development"
         title="Board"
-        description={`${data.label}. This view lists work for every day in the week. If this week is empty, it opens the latest week that has work. Each entry keeps its own date. Edit lists the whole roster.`}
+        badge={boardWeekLabel(data.weekStart)}
+        description="This view lists work for every day in the week. If this week is empty, it opens the latest week that has work. Each entry keeps its own date. Edit lists the whole roster."
       />
       <Flash
         error={one(params.error)}

@@ -12,21 +12,30 @@ export const ghostButton =
 export function PageHeader({
   kicker,
   title,
+  badge,
   description,
   actions,
 }: {
   kicker?: string;
   title: string;
+  badge?: string;
   description?: string;
   actions?: React.ReactNode;
 }) {
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div className="max-w-2xl">
+      <div className="max-w-3xl">
         {kicker ? (
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-brick">{kicker}</p>
         ) : null}
-        <h1 className="font-display text-3xl leading-tight text-ink sm:text-4xl">{title}</h1>
+        <h1 className="flex flex-wrap items-center gap-x-3 gap-y-2 font-display text-3xl leading-tight text-ink sm:text-4xl">
+          <span>{title}</span>
+          {badge ? (
+            <span className="inline-flex items-center rounded-full bg-sun px-4 py-1 text-2xl font-bold leading-tight text-sun-deep sm:text-3xl">
+              {badge}
+            </span>
+          ) : null}
+        </h1>
         {description ? <p className="mt-1 text-sm leading-6 text-ink/70">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}

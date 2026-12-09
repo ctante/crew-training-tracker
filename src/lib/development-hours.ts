@@ -65,12 +65,20 @@ export function developmentDayHeading(iso: string) {
   return `${weekday}, ${MONTH_SHORT[(month || 1) - 1]} ${day}`;
 }
 
-export function dueWeekLabel(start: string): string {
-  const monday = mondayOf(start);
-  const [year, month, day] = monday.split("-").map(Number);
+function weekDayStamp(iso: string): string {
+  const [year, month, day] = iso.split("-").map(Number);
   const date = new Date(Date.UTC(year, month - 1, day));
   const weekday = WEEKDAY[date.getUTCDay()] ?? "Mon";
-  return `Week of ${weekday} ${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
+  return `${weekday} ${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
+}
+
+export function dueWeekLabel(start: string): string {
+  return `Week of ${weekDayStamp(mondayOf(start))}`;
+}
+
+export function boardWeekLabel(start: string): string {
+  const monday = mondayOf(start);
+  return `Week of ${weekDayStamp(monday)} – ${weekDayStamp(addDays(monday, 6))}`;
 }
 
 export function nextWeek(current: string): string {
@@ -137,6 +145,24 @@ export function developmentHours(value: string): number {
     }
   }
   return any ? total : 0;
+}
+
+export function developmentDurationLabel(hours: string): string {
+  const total = developmentHours(hours);
+  if (!hours.trim() || total <= 0) return "";
+  const whole = Math.floor(total + 1e-6);
+  let minutes = Math.round((total - whole) * 60);
+  let hoursCount = whole;
+  if (minutes === 60) {
+    hoursCount += 1;
+    minutes = 0;
+  }
+  const parts: string[] = [];
+  if (hoursCount === 1) parts.push("1 Hour");
+  else if (hoursCount > 1) parts.push(`${hoursCount} Hours`);
+  if (minutes === 1) parts.push("1 Minute");
+  else if (minutes > 0) parts.push(`${minutes} Minutes`);
+  return parts.join(" ");
 }
 
 export function formatHourTotal(value: number): string {
