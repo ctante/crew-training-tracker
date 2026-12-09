@@ -8,7 +8,8 @@ import { LinkHint, ModuleLinks } from "@/components/module-links";
 import { Flag, fieldClass, ghostButton, primaryButton } from "@/components/ui";
 import { Disclosure } from "@/components/disclosure";
 import { SECTIONS, type SectionId } from "@/lib/constants";
-import { splitTitles } from "@/lib/format";
+import { linkHasDriveFolder, sameDriveFile } from "@/lib/drive";
+import { formatDateTimeEt, splitTitles } from "@/lib/format";
 import { sectionTitle, type ModuleTemplate } from "@/lib/types";
 
 export function ModuleEditor({ modules, language }: { modules: ModuleTemplate[]; language: "en" | "es" }) {
@@ -170,12 +171,17 @@ function ModuleForm({
   const [videoTitles, setVideoTitles] = useState(module.videoTitles);
   const [esName, setEsName] = useState(module.spanish?.name ?? "");
   const [esTitles, setEsTitles] = useState(module.spanish?.videoTitles ?? "");
+  const [esLink, setEsLink] = useState(module.spanish?.link ?? "");
   const [esManual, setEsManual] = useState(module.spanish?.manualTranslation ?? false);
   const [esDirty, setEsDirty] = useState(false);
   const [status, setStatus] = useState("");
   const [pending, startTransition] = useTransition();
   const titles = splitTitles(videoTitles);
   const needsReview = link.trim() === module.link.trim() ? module.needsReview : /regId=/i.test(link);
+  const comparedLink = module.language === "en" ? esLink : module.twinLink;
+  const sameVideo = sameDriveFile(link, comparedLink);
+  const folderWarning = linkHasDriveFolder(link);
+  const spanishFolderWarning = linkHasDriveFolder(esLink);
 
   return (
     <form
@@ -193,7 +199,10 @@ function ModuleForm({
             link,
             videoTitles,
             note: module.note,
-            spanishManual: module.language === "en" && esDirty ? { name: esName, videoTitles: esTitles, note: module.spanish?.note ?? "" } : undefined,
+            spanishManual:
+              module.language === "en" && esDirty
+                ? { name: esName, videoTitles: esTitles, note: module.spanish?.note ?? "", link: esLink }
+                : undefined,
           });
           if (!result.ok) {
             setStatus(result.error);
@@ -203,6 +212,7 @@ function ModuleForm({
           if (result.spanish) {
             setEsName(result.spanish.name);
             setEsTitles(result.spanish.videoTitles);
+            setEsLink(result.spanish.link);
             setEsManual(result.spanish.manual);
             setEsDirty(false);
           }
@@ -221,6 +231,7 @@ function ModuleForm({
                 {credit ? ` · ${credit}` : ""}
               </span>
               <span className="block text-lg font-semibold leading-snug">{name}</span>
+              <span className="mt-1 block text-xs font-normal text-ink/55">Last Changed {formatDateTimeEt(module.updatedAt)}</span>
             </span>
           </Disclosure>
         </button>
@@ -341,6 +352,16 @@ function ModuleForm({
           Link
           <textarea className={`${fieldClass} mt-1 min-h-20`} value={link} onChange={(event) => setLink(event.target.value)} placeholder="One link per line" />
           <LinkHint />
+          {folderWarning ? (
+            <span className="mt-1 block text-sm font-normal text-brick" role="alert">
+              Paste a video file link, not a folder
+            </span>
+          ) : null}
+          {sameVideo ? (
+            <span className="mt-1 block text-sm font-normal text-brick" role="alert">
+              English and Spanish use the same video
+            </span>
+          ) : null}
           {link.trim() ? (
             <div className="mt-3">
               <ModuleLinks link={link} preview />
@@ -373,7 +394,7 @@ function ModuleForm({
           </p>
           <div className="grid gap-3">
             <label className="text-sm font-semibold">
-              Spanish name
+              Spanish Name
               <input
                 className={`${fieldClass} mt-1`}
                 value={esName}
@@ -384,7 +405,7 @@ function ModuleForm({
               />
             </label>
             <label className="text-sm font-semibold">
-              Spanish video titles
+              Spanish Video Titles
               <textarea
                 className={`${fieldClass} mt-1 min-h-16`}
                 value={esTitles}
@@ -393,6 +414,29 @@ function ModuleForm({
                   setEsDirty(true);
                 }}
               />
+            </label>
+            <label className="text-sm font-semibold">
+              Spanish Link
+              <textarea
+                className={`${fieldClass} mt-1 min-h-20`}
+                value={esLink}
+                onChange={(event) => {
+                  setEsLink(event.target.value);
+                  setEsDirty(true);
+                }}
+                placeholder="One link per line"
+              />
+              <LinkHint />
+              {spanishFolderWarning ? (
+                <span className="mt-1 block text-sm font-normal text-brick" role="alert">
+                  Paste a video file link, not a folder
+                </span>
+              ) : null}
+              {esLink.trim() ? (
+                <div className="mt-3">
+                  <ModuleLinks link={esLink} preview />
+                </div>
+              ) : null}
             </label>
           </div>
         </div>
@@ -419,6 +463,7 @@ function ModuleForm({
               }
               setEsName(result.spanish.name);
               setEsTitles(result.spanish.videoTitles);
+              setEsLink(result.spanish.link);
               setEsManual(result.spanish.manual);
               setEsDirty(false);
               setStatus(result.warning || "Spanish updated from English.");

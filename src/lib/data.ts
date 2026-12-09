@@ -48,7 +48,8 @@ import {
 import type { DevelopmentReportSource, RosterEntry } from "./roster/source";
 import { parseDevelopmentReport } from "./roster/parse";
 import { moduleNeedsReview } from "./module-csv";
-import { spanishNeedsTranslation, spanishTextUpdate, translateToSpanish, type ModuleText } from "./translate";
+import { sameDriveFile } from "./drive";
+import { spanishLinkAfterEnglish, spanishNeedsTranslation, spanishTextUpdate, translateToSpanish, type ModuleText } from "./translate";
 import { sectionTitle, type EditorModule, type ModuleTemplate, type PathEnrollment, type ScheduleSession, type ScheduledSessionRow, type SignOffPerson, type StaffMember, type StoreOption, type TraineeDetail, type TraineeSummary, type TrainerOption } from "./types";
 
 const ITS_HEADER = ["Module", "Time", "Videos", "Credit", "Date", "Trainer", "Completed"];
@@ -1447,6 +1448,8 @@ export async function listModules(language: "en" | "es"): Promise<ModuleTemplate
       note: module.note,
       archived: module.archived,
       manualTranslation: module.manualTranslation,
+      updatedAt: module.updatedAt.toISOString(),
+      twinLink: twin?.link ?? "",
       spanish:
         language === "en" && twin
           ? {
@@ -1472,9 +1475,9 @@ export async function updateModuleTemplate(
     link: string;
     videoTitles: string;
     note: string;
-    spanishManual?: ModuleText;
+    spanishManual?: ModuleText & { link?: string };
   },
-): Promise<{ warning?: string; spanish?: ModuleText & { manual: boolean } }> {
+): Promise<{ warning?: string; spanish?: ModuleText & { link: string; manual: boolean } }> {
   assertPermission(await access(), "modules");
   const current = await prisma.module.findUnique({ where: { id } });
   if (!current) throw new Error("That module is not in the catalog.");
@@ -1509,7 +1512,7 @@ export async function updateModuleTemplate(
   return syncSpanishFromEnglish(id, { previousEnglishLink: previousLink, manualText: input.spanishManual });
 }
 
-export async function retranslateModule(id: string): Promise<{ warning?: string; spanish: ModuleText & { manual: boolean } }> {
+export async function retranslateModule(id: string): Promise<{ warning?: string; spanish: ModuleText & { link: string; manual: boolean } }> {
   assertPermission(await access(), "modules");
   const current = await prisma.module.findUnique({ where: { id } });
   if (!current) throw new Error("That module is not in the catalog.");
@@ -1552,9 +1555,13 @@ export async function translateMissingSpanish(): Promise<{ updated: number; skip
       videoTitles: !twin || !twin.videoTitles.trim() ? translated.videoTitles : twin.videoTitles,
       note: twin?.note ?? "",
     };
-    const ownLink = Boolean(twin && twin.link.trim() && twin.link.trim() !== row.link.trim());
-    const link = ownLink ? twin!.link : row.link;
-    const linkVerified = ownLink ? twin!.linkVerified : row.linkVerified;
+    const link = spanishLinkAfterEnglish({
+      englishLink: row.link,
+      spanishLink: twin?.link ?? "",
+      previousEnglishLink: row.link,
+    });
+    const keptSpanishLink = Boolean(twin && link.trim() === twin.link.trim());
+    const linkVerified = keptSpanishLink && twin ? twin.linkVerified : row.linkVerified;
     const saved = await prisma.module.upsert({
       where: { language_sortOrder: { language: "es", sortOrder: row.sortOrder } },
       create: {
@@ -1590,8 +1597,8 @@ export async function previewSpanish(text: ModuleText): Promise<ModuleText | nul
 
 async function syncSpanishFromEnglish(
   englishId: string,
-  options: { previousEnglishLink: string; force?: boolean; manualText?: ModuleText },
-): Promise<{ warning?: string; spanish?: ModuleText & { manual: boolean } }> {
+  options: { previousEnglishLink: string; force?: boolean; manualText?: ModuleText & { link?: string } },
+): Promise<{ warning?: string; spanish?: ModuleText & { link: string; manual: boolean } }> {
   const english = await prisma.module.findUnique({ where: { id: englishId } });
   if (!english || english.language !== "en") return {};
   const spanish = await prisma.module.findFirst({ where: { language: "es", sortOrder: english.sortOrder } });
@@ -1602,7 +1609,7 @@ async function syncSpanishFromEnglish(
       manual: false,
       force: true,
       english: englishText,
-      spanish: { name: "", videoTitles: "", note: "", link: "" },
+      spanish: { name: "", videoTitles: "", note: "", link: options.manualText?.link ?? "" },
       previousEnglishLink: options.previousEnglishLink,
       translated,
     });
@@ -1621,7 +1628,7 @@ async function syncSpanishFromEnglish(
     await ensureLanguageProgress(created.id, "es");
     return {
       warning: decision.warning,
-      spanish: { ...decision.text, manual: Boolean(options.manualText) },
+      spanish: { ...decision.text, link: decision.link, manual: Boolean(options.manualText) },
     };
   }
   let translated: ModuleText | null = null;
@@ -1631,7 +1638,12 @@ async function syncSpanishFromEnglish(
     manual: options.manualText ? false : spanish.manualTranslation,
     force: Boolean(options.force || options.manualText),
     english: englishText,
-    spanish: { name: spanish.name, videoTitles: spanish.videoTitles, note: spanish.note, link: spanish.link },
+    spanish: {
+      name: spanish.name,
+      videoTitles: spanish.videoTitles,
+      note: spanish.note,
+      link: options.manualText && options.manualText.link !== undefined ? options.manualText.link : spanish.link,
+    },
     previousEnglishLink: options.previousEnglishLink,
     translated,
   });
@@ -1650,7 +1662,10 @@ async function syncSpanishFromEnglish(
       manualTranslation: options.manualText ? true : decision.manual,
     },
   });
-  return { warning: decision.warning, spanish: { ...decision.text, manual: options.manualText ? true : decision.manual } };
+  return {
+    warning: decision.warning,
+    spanish: { ...decision.text, link: decision.link, manual: options.manualText ? true : decision.manual },
+  };
 }
 
 function sharedSpanishFields(english: { section: string; timeLabel: string; timeMinutes: number | null; videoCount: number | null; credit: string | null }) {
@@ -1685,7 +1700,8 @@ export async function markModuleLinkOk(id: string) {
     },
   });
   const ids = [current.id];
-  if (twin && twin.link.trim() === current.link.trim()) ids.push(twin.id);
+  const sameText = Boolean(twin && twin.link.trim() === current.link.trim());
+  if (twin && sameText && !sameDriveFile(current.link, twin.link)) ids.push(twin.id);
   await prisma.module.updateMany({
     where: { id: { in: ids } },
     data: { linkVerified: true, needsReview: false },
