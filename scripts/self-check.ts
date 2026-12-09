@@ -10,7 +10,7 @@ import { addDays, daysBetween, formatLongDate, parseLooseDate, selectReportStore
 import { activeNavHref, navigationLabels } from "../src/lib/navigation";
 import { COMING_SOON_TITLE } from "../src/components/coming-soon";
 import { HELP_GUIDES } from "../src/lib/help";
-import { addDevelopmentPerson, addDevelopmentWork, convertHours, copyDevelopmentWeek, deactivateDevelopmentPerson, deleteDevelopmentEntry, developmentCsv, developmentDayHeading, developmentDurationLabel, developmentHours, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentEntry, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
+import { addDevelopmentPerson, addDevelopmentWork, convertHours, copyDevelopmentWeek, deactivateDevelopmentPerson, deleteDevelopmentEntry, developmentCsv, developmentDayHeading, developmentDurationLabel, developmentHours, boardWeekLabel, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentEntry, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
 import { adminSections, allows, canOpenAdmin, canViewEmployeeRoster, requirePermission, showEmployeeRosterLink } from "../src/lib/access";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, overridesFor, PERMISSIONS, roleDefaults } from "../src/lib/permissions";
 import { changeOwnerPassword } from "../src/lib/owner";
@@ -1425,6 +1425,8 @@ Zed Unqualified,05207,Shift Manager,No
 
   assert.equal(mondayOf("2026-11-20"), "2026-11-16");
   assert.equal(dueWeekLabel("2026-11-30"), "Week of Mon 11/30");
+  assert.equal(boardWeekLabel("2026-12-14"), "Week of Mon 12/14 – Sun 12/20");
+  assert.equal(boardWeekLabel("2026-12-16"), "Week of Mon 12/14 – Sun 12/20");
   assert.equal(nextWeek("2026-11-30"), "2026-12-07");
   assert.deepEqual(
     weekChoices("2026-11-30", 1, 4).map((choice) => choice.value),
