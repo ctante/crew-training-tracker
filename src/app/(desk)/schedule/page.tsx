@@ -232,7 +232,7 @@ export async function ScheduleScreen({
           {tab === "overdue" ? "Overdue" : tab === "done" ? "Completed" : "Scheduled"}
         </h2>
         {lockedType ? (
-          <ScheduleGroups sessions={listedSessions} empty={listEmpty} />
+          <ScheduleGroups sessions={listedSessions} empty={listEmpty} inlineActivities={lockedType === "development"} />
         ) : (
           <ScheduleTypeSections sessions={listedSessions} empty={listEmpty} />
         )}
