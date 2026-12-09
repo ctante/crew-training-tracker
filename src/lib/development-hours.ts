@@ -139,6 +139,24 @@ export function developmentHours(value: string): number {
   return any ? total : 0;
 }
 
+export function developmentDurationLabel(hours: string): string {
+  const total = developmentHours(hours);
+  if (!hours.trim() || total <= 0) return "";
+  const whole = Math.floor(total + 1e-6);
+  let minutes = Math.round((total - whole) * 60);
+  let hoursCount = whole;
+  if (minutes === 60) {
+    hoursCount += 1;
+    minutes = 0;
+  }
+  const parts: string[] = [];
+  if (hoursCount === 1) parts.push("1 Hour");
+  else if (hoursCount > 1) parts.push(`${hoursCount} Hours`);
+  if (minutes === 1) parts.push("1 Minute");
+  else if (minutes > 0) parts.push(`${minutes} Minutes`);
+  return parts.join(" ");
+}
+
 export function formatHourTotal(value: number): string {
   if (!Number.isFinite(value) || value === 0) return "0";
   return Number.isInteger(value) ? String(value) : String(Math.round(value * 10) / 10);

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Disclosure } from "@/components/disclosure";
 import { subscribeSectionExpand } from "@/components/section-expand";
 import { Flag } from "@/components/ui";
+import { developmentDurationLabel } from "@/lib/development-hours";
 import { storeLabel } from "@/lib/format";
 import { schedulePeopleCount, schedulePeopleLabel, scheduleTypeSections } from "@/lib/schedule-sections";
 import { sessionSurface } from "@/lib/session-tone";
@@ -48,7 +49,7 @@ export function ScheduleTypeSections({ sessions, empty }: { sessions: ScheduleSe
               <span className="text-sm font-semibold">{countLabel}</span>
             </button>
             <div className={expanded ? "px-4 pb-4" : "hidden px-4 pb-4 print:block"}>
-              <ScheduleGroups sessions={section.sessions} empty={empty} />
+              <ScheduleGroups sessions={section.sessions} empty={empty} inlineActivities={section.id === "development"} />
             </div>
           </section>
         );
@@ -57,7 +58,15 @@ export function ScheduleTypeSections({ sessions, empty }: { sessions: ScheduleSe
   );
 }
 
-export function ScheduleGroups({ sessions, empty }: { sessions: ScheduleSession[]; empty: string }) {
+export function ScheduleGroups({
+  sessions,
+  empty,
+  inlineActivities = false,
+}: {
+  sessions: ScheduleSession[];
+  empty: string;
+  inlineActivities?: boolean;
+}) {
   const groups = useMemo(() => {
     const map = new Map<string, ScheduleSession[]>();
     for (const session of [...sessions].sort((a, b) => a.date.localeCompare(b.date) || a.sortOrder - b.sortOrder)) {
@@ -71,6 +80,36 @@ export function ScheduleGroups({ sessions, empty }: { sessions: ScheduleSession[
 
   if (groups.length === 0) {
     return <p className="mt-2 rounded-3xl border border-dashed border-line bg-card px-4 py-8 text-center text-sm text-ink/70">{empty}</p>;
+  }
+
+  if (inlineActivities) {
+    return (
+      <div className="mt-3 space-y-3">
+        {groups.map(([traineeId, rows]) => {
+          const overdueCount = rows.filter((session) => session.overdue).length;
+          const todayCount = rows.filter((session) => session.dueToday).length;
+          return (
+            <section
+              key={traineeId}
+              className={`rounded-3xl border px-4 py-3 ${sessionSurface({ overdue: overdueCount > 0, dueToday: todayCount > 0 })}`}
+              data-schedule-person={traineeId}
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 sm:max-w-[40%]">
+                  <span className="block text-xs font-semibold uppercase tracking-[0.12em] text-ink/55">{storeLabel(rows[0].storeNumber)}</span>
+                  <span className="block text-lg font-semibold">{rows[0].traineeName}</span>
+                </div>
+                <div className="flex w-full min-w-0 flex-col gap-2 sm:ml-auto sm:w-auto sm:max-w-md sm:flex-1">
+                  {rows.map((session) => (
+                    <SessionCard key={session.id} session={session} omitPerson />
+                  ))}
+                </div>
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    );
   }
 
   return (
@@ -131,20 +170,22 @@ export function ScheduleGroups({ sessions, empty }: { sessions: ScheduleSession[
   );
 }
 
-function SessionCard({ session }: { session: ScheduleSession }) {
+function SessionCard({ session, omitPerson = false }: { session: ScheduleSession; omitPerson?: boolean }) {
+  const duration = omitPerson ? developmentDurationLabel(session.timeLabel) : "";
   return (
     <Link
       href={session.href || `/trainees/${session.traineeId}#module-${session.sortOrder}`}
-      className={`block rounded-3xl border px-4 py-3 shadow-sm ${sessionSurface({ overdue: session.overdue, dueToday: session.dueToday })}`}
+      className={`block border shadow-sm ${omitPerson ? "rounded-2xl px-3 py-2" : "rounded-3xl px-4 py-3"} ${sessionSurface({ overdue: session.overdue, dueToday: session.dueToday })}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-ink/45">
             {session.itemType || "Crew Training"} · {formatDate(session.date)}
             {session.kind === "development" ? "" : ` · ${session.sectionTitle}`}
-            {session.timeLabel ? ` · ${session.timeLabel}` : ""}
+            {!omitPerson && session.timeLabel ? ` · ${session.timeLabel}` : ""}
           </p>
           <p className="font-semibold">{session.moduleName}</p>
+          {duration ? <p className="text-sm text-ink/70">{duration}</p> : null}
         </div>
         <div className="flex flex-wrap gap-1">
           {session.overdue ? <Flag kind="overdue">Overdue</Flag> : null}
@@ -159,14 +200,16 @@ function SessionCard({ session }: { session: ScheduleSession }) {
           )}
         </div>
       </div>
-      <p className="mt-1 text-sm text-ink/70">
-        {session.kind === "development"
-          ? session.trainerName || "—"
-          : session.trainerName
-            ? session.trainerName
-            : "Trainer not assigned"}
-        {session.trainerIsGm ? " · GM" : ""}
-      </p>
+      {omitPerson ? null : (
+        <p className="mt-1 text-sm text-ink/70">
+          {session.kind === "development"
+            ? session.trainerName || "—"
+            : session.trainerName
+              ? session.trainerName
+              : "Trainer not assigned"}
+          {session.trainerIsGm ? " · GM" : ""}
+        </p>
+      )}
     </Link>
   );
 }
