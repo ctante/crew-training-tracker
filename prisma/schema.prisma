@@ -191,6 +191,7 @@ model Module {
   note         String          @default("")
   archived     Boolean         @default(false)
   manualTranslation Boolean    @default(false)
+  updatedAt    DateTime        @updatedAt @default(now())
   progress     TraineeModule[]
 
   @@unique([language, sortOrder])

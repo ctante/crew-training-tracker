@@ -166,6 +166,8 @@ export type ModuleTemplate = {
   note: string;
   archived: boolean;
   manualTranslation: boolean;
+  updatedAt: string;
+  twinLink: string;
   spanish: {
     id: string;
     name: string;

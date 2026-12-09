@@ -331,6 +331,26 @@ async function main() {
   assert.equal(campus.other[0], "https://campus.example/course");
   const several = parseModuleLinks("https://drive.google.com/file/d/one/view\nhttps://drive.google.com/file/d/two/preview");
   assert.deepEqual(several.files.map((file) => file.id), ["one", "two"]);
+  const sharing = parseModuleLinks("https://drive.google.com/file/d/abc123/view?usp=sharing");
+  assert.equal(sharing.files[0]?.id, "abc123");
+  assert.equal(sharing.files[0]?.href, "https://drive.google.com/file/d/abc123/view");
+  assert.equal(sharing.files[0]?.embed, "https://drive.google.com/file/d/abc123/preview");
+  const accountPath = parseModuleLinks("https://drive.google.com/file/u/1/d/abc123/view");
+  assert.equal(accountPath.files[0]?.id, "abc123");
+  assert.equal(accountPath.files[0]?.embed, "https://drive.google.com/file/d/abc123/preview");
+  const download = parseModuleLinks("https://drive.usercontent.google.com/download?id=abc123&export=download");
+  assert.equal(download.files[0]?.id, "abc123");
+  assert.equal(download.files[0]?.href, "https://drive.google.com/file/d/abc123/view");
+  const schemeless = parseModuleLinks("drive.google.com/file/d/abc123/view");
+  assert.equal(schemeless.files[0]?.id, "abc123");
+  assert.equal(schemeless.files[0]?.href, "https://drive.google.com/file/d/abc123/view");
+  const keyed = parseModuleLinks("https://drive.google.com/file/d/abc123/view?usp=sharing&resourcekey=0-abc");
+  assert.equal(keyed.files[0]?.href, "https://drive.google.com/file/d/abc123/view?resourcekey=0-abc");
+  assert.equal(keyed.files[0]?.embed, "https://drive.google.com/file/d/abc123/preview?resourcekey=0-abc");
+  const slides = parseModuleLinks("https://docs.google.com/presentation/d/slides123/edit?usp=sharing");
+  assert.equal(slides.files.length, 0);
+  assert.equal(slides.folders.length, 0);
+  assert.equal(slides.other[0], "https://docs.google.com/presentation/d/slides123/edit?usp=sharing");
   const keptSpanish = spanishTextUpdate({
     manual: true,
     force: false,
@@ -353,6 +373,24 @@ async function main() {
   assert.equal(copied.text.name, "Papas fritas");
   assert.equal(copied.link, "https://campus.example/new");
   assert.equal(copied.manual, false);
+  const keptDrive = spanishTextUpdate({
+    manual: false,
+    force: false,
+    english: { name: "Fries", videoTitles: "", note: "", link: "https://drive.google.com/file/d/changedVid/view" },
+    spanish: { name: "Papas", videoTitles: "", note: "", link: "https://drive.google.com/file/d/sharedVid/view" },
+    previousEnglishLink: "https://drive.google.com/file/d/sharedVid/view",
+    translated: { name: "Papas fritas", videoTitles: "", note: "" },
+  });
+  assert.equal(keptDrive.link, "https://drive.google.com/file/d/sharedVid/view");
+  const emptySpanish = spanishTextUpdate({
+    manual: false,
+    force: false,
+    english: { name: "Fries", videoTitles: "", note: "", link: "https://drive.google.com/file/d/changedVid/view" },
+    spanish: { name: "Papas", videoTitles: "", note: "", link: "" },
+    previousEnglishLink: "https://drive.google.com/file/d/sharedVid/view",
+    translated: { name: "Papas fritas", videoTitles: "", note: "" },
+  });
+  assert.equal(emptySpanish.link, "https://drive.google.com/file/d/changedVid/view");
   const failed = spanishTextUpdate({
     manual: false,
     force: false,
@@ -1237,6 +1275,40 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal(sharedEs.link, "https://campus.example/shared-new");
     assert.equal(sharedEs.name, "Enlace copia");
 
+    const driveKeep = await addCatalogModule({
+      section: "ORIENTATION",
+      nameEn: "Drive Keep",
+      nameEs: "Video en espanol",
+      timeLabel: "5 min",
+      videoCount: "1",
+      credit: "",
+      link: "https://drive.google.com/file/d/sharedVid/view",
+      videoTitles: "",
+      note: "",
+    });
+    await updateModuleTemplate(driveKeep.enId, {
+      name: "Drive Keep",
+      timeLabel: "5 min",
+      videoCount: "1",
+      credit: "",
+      link: "https://drive.google.com/file/d/changedVid/view",
+      videoTitles: "",
+      note: "",
+    });
+    const driveEs = await prisma.module.findUniqueOrThrow({ where: { id: driveKeep.esId } });
+    assert.equal(driveEs.link, "https://drive.google.com/file/d/sharedVid/view");
+    await prisma.module.update({
+      where: { id: driveKeep.enId },
+      data: { link: "https://drive.google.com/file/d/sameVid/view?usp=sharing", linkVerified: false, needsReview: true },
+    });
+    await prisma.module.update({
+      where: { id: driveKeep.esId },
+      data: { link: "https://drive.google.com/file/u/0/d/sameVid/view", linkVerified: false, needsReview: true },
+    });
+    await markModuleLinkOk(driveKeep.enId);
+    assert.equal((await prisma.module.findUniqueOrThrow({ where: { id: driveKeep.enId } })).linkVerified, true);
+    assert.equal((await prisma.module.findUniqueOrThrow({ where: { id: driveKeep.esId } })).linkVerified, false);
+
     const sectionMove = await addCatalogModule({
       section: "FOUNDATION",
       nameEn: "Section Move",
@@ -1314,6 +1386,8 @@ Zed Unqualified,05207,Shift Manager,No
               "Enlace copia",
               "Section Move",
               "Mover seccion",
+              "Drive Keep",
+              "Video en espanol",
             ],
           },
         },
@@ -1335,6 +1409,8 @@ Zed Unqualified,05207,Shift Manager,No
             "Enlace copia",
             "Section Move",
             "Mover seccion",
+            "Drive Keep",
+            "Video en espanol",
           ],
         },
       },
