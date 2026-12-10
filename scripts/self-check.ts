@@ -1978,6 +1978,113 @@ Zed Unqualified,05207,Shift Manager,No
     await prisma.employee.deleteMany({ where: { name: { startsWith: "Auto Roster" } } });
   }
 
+  await prisma.staff.deleteMany({ where: { name: { startsWith: "Position Fix" } } });
+  await prisma.employee.deleteMany({ where: { name: { startsWith: "Position Fix" } } });
+  const swingEmployee = await prisma.employee.create({
+    data: { storeId: developmentStore.id, name: "Position Fix Swing", position: "Cert. Swing Mgr.", source: "manual", active: true },
+  });
+  const movedEmployee = await prisma.employee.create({
+    data: { storeId: developmentStore.id, name: "Position Fix Moved", position: "Shift Manager", source: "manual", active: true },
+  });
+  const manualEmployee = await prisma.employee.create({
+    data: { storeId: developmentStore.id, name: "Position Fix Manual", position: "GM", source: "manual", active: true },
+  });
+  const csvSwing = await prisma.staff.create({
+    data: {
+      storeId: developmentStore.id,
+      name: "Position Fix Swing",
+      position: "Cert. Swing Mgr.",
+      rosterSource: "csv",
+      employeeId: swingEmployee.id,
+      active: true,
+      isTrainer: true,
+      qualified: true,
+    },
+  });
+  const csvDept = await prisma.staff.create({
+    data: {
+      storeId: developmentStore.id,
+      name: "Position Fix Dept",
+      position: "Dept Mgr III W/ Crew Punches",
+      rosterSource: "csv",
+      active: true,
+      isTrainer: true,
+      qualified: true,
+    },
+  });
+  const csvMoved = await prisma.staff.create({
+    data: {
+      storeId: developmentStore.id,
+      name: "Position Fix Moved",
+      position: "Shift Manager",
+      rosterSource: "csv",
+      employeeId: movedEmployee.id,
+      active: true,
+      isTrainer: true,
+      qualified: true,
+    },
+  });
+  const manualOk = await prisma.staff.create({
+    data: {
+      storeId: developmentStore.id,
+      name: "Position Fix Manual",
+      position: "Crew Trainer",
+      rosterSource: "manual",
+      employeeId: manualEmployee.id,
+      active: true,
+      isTrainer: true,
+      qualified: true,
+    },
+  });
+  const inactiveRaw = await prisma.staff.create({
+    data: {
+      storeId: developmentStore.id,
+      name: "Position Fix Inactive",
+      position: "Dept Mgr III W/ Crew Punches",
+      rosterSource: "csv",
+      active: false,
+      isTrainer: true,
+      qualified: true,
+    },
+  });
+  const trainingRowsBefore = await prisma.developmentEntry.count();
+  try {
+    const fixed = await syncTrainersFromEmployeeRoster();
+    assert.equal(fixed.positionsFixed, 2);
+    const swingFixed = await prisma.staff.findUniqueOrThrow({ where: { id: csvSwing.id } });
+    assert.equal(swingFixed.position, "Shift Manager");
+    assert.equal(swingFixed.rosterSource, "csv");
+    assert.equal(swingFixed.active, true);
+    const deptFixed = await prisma.staff.findUniqueOrThrow({ where: { id: csvDept.id } });
+    assert.equal(deptFixed.position, "Area Manager");
+    assert.equal(deptFixed.active, true);
+    const manualStill = await prisma.staff.findUniqueOrThrow({ where: { id: manualOk.id } });
+    assert.equal(manualStill.position, "Crew Trainer");
+    assert.equal(manualStill.rosterSource, "manual");
+    assert.equal(manualStill.active, true);
+    const inactiveStill = await prisma.staff.findUniqueOrThrow({ where: { id: inactiveRaw.id } });
+    assert.equal(inactiveStill.active, false);
+    assert.equal(inactiveStill.position, "Dept Mgr III W/ Crew Punches");
+    const repeat = await syncTrainersFromEmployeeRoster();
+    assert.equal(repeat.positionsFixed, 0);
+    assert.equal(repeat.added, 0);
+    assert.equal(repeat.updated, 0);
+    assert.equal(repeat.removed, 0);
+    await prisma.employee.update({ where: { id: movedEmployee.id }, data: { position: "2nd Asst Mgr" } });
+    const retitled = await syncTrainersFromEmployeeRoster();
+    assert.equal(retitled.positionsFixed, 1);
+    assert.equal((await prisma.staff.findUniqueOrThrow({ where: { id: csvMoved.id } })).position, "Assistant Manager");
+    assert.equal((await prisma.staff.findUniqueOrThrow({ where: { id: manualOk.id } })).position, "Crew Trainer");
+    assert.equal((await prisma.staff.findUniqueOrThrow({ where: { id: inactiveRaw.id } })).active, false);
+    const quiet = await syncTrainersFromEmployeeRoster();
+    assert.equal(quiet.positionsFixed, 0);
+    assert.equal(await prisma.trainee.count({ where: { name: { startsWith: "Position Fix" } } }), 0);
+    assert.equal(await prisma.developmentEntry.count(), trainingRowsBefore);
+  } finally {
+    await prisma.staff.deleteMany({ where: { name: { startsWith: "Position Fix" } } });
+    await prisma.employee.deleteMany({ where: { name: { startsWith: "Position Fix" } } });
+  }
+
   const signOffStore = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });
   const signOffEmployee = await prisma.employee.create({
     data: {
