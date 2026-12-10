@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { parseCsv } from "@/lib/csv";
+import { syncTrainersFromEmployeeRoster } from "@/lib/development";
 import { employeeRosterWriteBlocked, mapJobTitle, readRosterTable, rosterCsvBody, syncEmployeeSnapshot } from "@/lib/employees";
 import { safeEqual } from "@/lib/session";
 
@@ -69,5 +70,6 @@ export async function POST(request: Request) {
   if (result.rejected) {
     return NextResponse.json({ ok: false, error: result.error, skipped: result.skipped }, { status: 400 });
   }
-  return NextResponse.json({ ok: true, ...result });
+  const trainers = await syncTrainersFromEmployeeRoster();
+  return NextResponse.json({ ok: true, ...result, trainers });
 }

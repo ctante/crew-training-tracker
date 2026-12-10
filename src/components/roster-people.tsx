@@ -13,6 +13,7 @@ type Person = {
   position: string;
   isGm: boolean;
   isSample: boolean;
+  rosterSource?: string;
   active: boolean;
 };
 
@@ -60,6 +61,7 @@ export function RosterPeople({
                             {person.name}
                             {person.isGm ? " · GM" : ""}
                             {person.isSample ? " · Sample" : ""}
+                            {person.rosterSource === "roster" ? " · From Roster" : ""}
                             {person.active ? "" : " · Removed"}
                           </span>
                           {canManage && person.active ? (
