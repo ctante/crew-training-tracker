@@ -2684,20 +2684,22 @@ export async function getRosterPage() {
         .map((person) => ({
           id: person.id,
           name: person.name,
-          position: linkedPosition(person),
+          position: person.position,
           isGm: person.isGm,
           isSample: person.isSample,
+          rosterSource: person.rosterSource,
           active: true,
         }))
         .sort(compareTrainers),
       removed: store.staff
-        .filter((person) => !person.active && onActiveRoster(person))
+        .filter((person) => !person.active && (onActiveRoster(person) || person.rosterSource === "roster"))
         .map((person) => ({
           id: person.id,
           name: person.name,
-          position: linkedPosition(person),
+          position: person.position,
           isGm: person.isGm,
           isSample: person.isSample,
+          rosterSource: person.rosterSource,
           active: false,
         }))
         .sort(compareTrainers),

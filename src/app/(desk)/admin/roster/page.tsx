@@ -1,16 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { addDevelopmentPersonAction } from "@/app/actions";
-import { EmployeeNameField } from "@/components/employee-name-field";
+import { AddTrainerForm } from "@/components/add-trainer-form";
 import { ChoiceMenu } from "@/components/choice-menu";
-import { PositionSelect } from "@/components/position-select";
 import { AdminNav } from "@/components/admin-nav";
 import { RosterPeople } from "@/components/roster-people";
 import { Flash, PageHeader, ghostButton, primaryButton } from "@/components/ui";
 import { DEVELOPMENT_POSITIONS, TRAINER_MANAGER_LABEL, TRAINER_POSITION_ORDER, canonicalTrainerPosition } from "@/lib/constants";
 import { access, allows, seesStoreId } from "@/lib/access";
+import { syncTrainersFromEmployeeRoster } from "@/lib/development";
 import { getRosterPage } from "@/lib/data";
-import { positionChoices } from "@/lib/employees";
 import { one } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -25,8 +23,9 @@ export default async function RosterPage({
   const params = await searchParams;
   const who = await access();
   if (!allows(who, "roster_import")) redirect("/");
-  const [roster, positions] = await Promise.all([getRosterPage(), positionChoices()]);
   const canManage = allows(who, "edit_development") && allows(who, "roster_import");
+  if (canManage) await syncTrainersFromEmployeeRoster();
+  const roster = await getRosterPage();
   const storeChoices = roster.stores.filter((store) => seesStoreId(who, store.id));
   const storeFilter = one(params.store);
   const positionChoicesOnRoster = [...new Set(storeChoices.flatMap((store) => [...store.trainers, ...store.removed].map((person) => person.position)).filter(Boolean))].sort((a, b) =>
@@ -72,28 +71,7 @@ export default async function RosterPage({
                 : ""
         }
       />
-      {canManage ? (
-        <form action={addDevelopmentPersonAction} className="mb-6 rounded-3xl border border-line bg-card p-4">
-          <p className="text-sm text-ink/70">Store, name, and position. This does not assign hours.</p>
-          <input type="hidden" name="returnTo" value="roster" />
-          <input type="hidden" name="filterStore" value={storeFilter} />
-          <input type="hidden" name="filterPosition" value={positionFilter} />
-          <div className="mt-3 flex flex-wrap items-end gap-3">
-            <ChoiceMenu
-              label="Store"
-              name="storeId"
-              required
-              defaultValue={storeChoices[0]?.id ?? ""}
-              options={storeChoices.map((choice) => ({ value: choice.id, label: choice.number }))}
-            />
-            <EmployeeNameField storeField="storeId" positionField="position" label="Name" />
-            <PositionSelect name="position" positions={positions} defaultValue="Crew Trainer" required />
-            <button className={primaryButton} type="submit">
-              Save person
-            </button>
-          </div>
-        </form>
-      ) : null}
+      {canManage ? <AddTrainerForm stores={storeChoices} filterStore={storeFilter} filterPosition={positionFilter} /> : null}
       <form action="/admin/roster" className="mb-4 flex flex-wrap items-end gap-3">
         <ChoiceMenu
           label="Store"
@@ -113,6 +91,7 @@ export default async function RosterPage({
       </form>
       <p className="mb-4 text-sm text-ink/70">
         Position order is fixed in one setting: {TRAINER_POSITION_ORDER.join(", ")}. Names sort alphabetically inside each position.
+        Added Automatically from the Roster by Position.
       </p>
       {listed.length === 0 ? (
         <p className="text-sm text-ink/70">No one matches these filters.</p>

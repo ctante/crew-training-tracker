@@ -6,6 +6,8 @@ export function PositionSelect({
   name = "position",
   positions,
   defaultValue = "",
+  value,
+  onChange,
   required = false,
   form,
   allowBlank = false,
@@ -13,23 +15,28 @@ export function PositionSelect({
   name?: string;
   positions: string[];
   defaultValue?: string;
+  value?: string;
+  onChange?: (value: string) => void;
   required?: boolean;
   form?: string;
   allowBlank?: boolean;
 }) {
-  const options = [...new Set([defaultValue, ...positions].map((item) => item.trim()).filter(Boolean))].sort((a, b) =>
-    a.localeCompare(b, "en", { sensitivity: "base" }),
-  );
+  const choices = [...new Set(positions.map((item) => item.trim()).filter(Boolean))];
+  const requested = value !== undefined ? value : defaultValue;
+  const safe = choices.includes(requested) ? requested : "";
+  const showBlank = allowBlank || !required || !safe;
   return (
     <ChoiceMenu
       label="Position"
       name={name}
       form={form}
       required={required}
-      defaultValue={defaultValue}
+      value={value !== undefined ? safe : undefined}
+      defaultValue={value !== undefined ? undefined : safe}
+      onChange={onChange}
       options={[
-        ...(allowBlank || !required || !defaultValue ? [{ value: "", label: required ? "Choose a Position" : "All" }] : []),
-        ...options.map((position) => ({ value: position, label: position })),
+        ...(showBlank ? [{ value: "", label: required ? "Choose a Position" : "All" }] : []),
+        ...choices.map((position) => ({ value: position, label: position })),
       ]}
     />
   );

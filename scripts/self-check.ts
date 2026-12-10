@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { compareTrainers, trainerPositionRank } from "../src/lib/constants";
+import { compareTrainers, rosterTrainerPosition, trainerPositionRank } from "../src/lib/constants";
 import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrainee, deleteTrainee, exportTraineeCsv, getDashboard, getRosterPage, getSchedule, getScheduledSessions, getSignOffRoster, getTrainee, markModuleLinkOk, matchLogin, updateProgress, moveCatalogModule, moveCatalogModuleToSection, previewImport, removeCatalogModule, setStorePassword, syncDevelopmentReport, updateModuleTemplate } from "../src/lib/data";
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
@@ -10,7 +10,7 @@ import { addDays, daysBetween, formatLongDate, parseLooseDate, selectReportStore
 import { activeNavHref, navigationLabels } from "../src/lib/navigation";
 import { COMING_SOON_TITLE } from "../src/components/coming-soon";
 import { HELP_GUIDES } from "../src/lib/help";
-import { addDevelopmentPerson, addDevelopmentWork, convertHours, copyDevelopmentWeek, deactivateDevelopmentPerson, deleteDevelopmentEntry, developmentCsv, developmentDayHeading, developmentDurationLabel, developmentHours, boardWeekLabel, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, updateDevelopmentEntry, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
+import { addDevelopmentPerson, addDevelopmentWork, convertHours, copyDevelopmentWeek, deactivateDevelopmentPerson, deleteDevelopmentEntry, developmentCsv, developmentDayHeading, developmentDurationLabel, developmentHours, boardWeekLabel, dueWeekLabel, formatHourTotal, getDevelopment, importDevelopmentRows, mondayOf, nextWeek, parseWeekLabel, preferredWeek, restoreDevelopmentPerson, sortTaskLabels, syncTrainersFromEmployeeRoster, updateDevelopmentEntry, updateDevelopmentPerson, weekChoices, weekLabel } from "../src/lib/development";
 import { adminSections, allows, canOpenAdmin, canViewEmployeeRoster, requirePermission, showEmployeeRosterLink } from "../src/lib/access";
 import { CODE_ROLE_DEFAULTS, effectivePermissions, offersPasswordReset, overridesFor, PERMISSIONS, roleDefaults } from "../src/lib/permissions";
 import { changeOwnerPassword } from "../src/lib/owner";
@@ -286,6 +286,32 @@ async function main() {
   assert.equal(mapJobTitle("CERT. SWING MGR."), "Cert. Swing Mgr.");
   assert.equal(mapJobTitle("CREW PERSON"), "Crew Person");
   assert.equal(mapJobTitle("DEPT MGR III W/ CREW PUNCHES"), "Dept Mgr III W/ Crew Punches");
+  assert.equal(rosterTrainerPosition("Cert. Swing Mgr."), "Shift Manager");
+  assert.equal(rosterTrainerPosition("CERT. SWING MGR."), "Shift Manager");
+  assert.equal(rosterTrainerPosition("Swing Mgr"), "Shift Manager");
+  assert.equal(rosterTrainerPosition("Shift Mgr"), "Shift Manager");
+  assert.equal(rosterTrainerPosition("Dept Mgr III W/ Crew Punches"), "Area Manager");
+  assert.equal(rosterTrainerPosition("Department Manager"), "Area Manager");
+  assert.equal(rosterTrainerPosition("Dept Mgr"), "Area Manager");
+  assert.equal(rosterTrainerPosition("Area Mgr"), "Area Manager");
+  assert.equal(rosterTrainerPosition("1st Asst"), "Assistant Manager");
+  assert.equal(rosterTrainerPosition("2nd Asst Mgr"), "Assistant Manager");
+  assert.equal(rosterTrainerPosition("Asst Mgr"), "Assistant Manager");
+  assert.equal(rosterTrainerPosition("GM"), "General Manager");
+  assert.equal(rosterTrainerPosition("Gen Mgr"), "General Manager");
+  assert.equal(rosterTrainerPosition("Crew Trainer"), "Crew Trainer");
+  assert.equal(rosterTrainerPosition("Certified Crew Trainer"), "Crew Trainer");
+  assert.equal(rosterTrainerPosition("Crew Person"), null);
+  assert.equal(rosterTrainerPosition("Primary Main Person"), null);
+  assert.equal(rosterTrainerPosition("Backup Maintenance Person"), null);
+  assert.equal(rosterTrainerPosition(""), null);
+  assert.equal(roleDefaults("ADMIN").roster_import, true);
+  assert.equal(roleDefaults("ADMIN").edit_development, true);
+  assert.equal(roleDefaults("MANAGER").roster_import, false);
+  assert.equal(roleDefaults("MANAGER").edit_development, false);
+  assert.equal(roleDefaults("SUPERVISOR").roster_import, false);
+  assert.equal(roleDefaults("SUPERVISOR").edit_development, false);
+  assert.equal(roleDefaults("USER").roster_import, false);
   assert.equal(titleCasePersonName("Noris Cruz rodriguez"), "Noris Cruz Rodriguez");
   assert.equal(titleCasePersonName("Walter Hook iii"), "Walter Hook III");
   assert.equal(titleCasePersonName("Jameca Mcdougal"), "Jameca McDougal");
@@ -1847,6 +1873,95 @@ Zed Unqualified,05207,Shift Manager,No
     assert.equal((await prisma.staff.findUniqueOrThrow({ where: { id: rosterPerson.id } })).active, true);
   } finally {
     await prisma.staff.delete({ where: { id: rosterPerson.id } });
+  }
+
+  const swingSave = await addDevelopmentPerson({
+    storeId: developmentStore.id,
+    name: "Auto Roster Save",
+    position: "Cert. Swing Mgr.",
+  });
+  try {
+    assert.equal(swingSave.position, "Shift Manager");
+    assert.equal(swingSave.rosterSource, "manual");
+    await assert.rejects(
+      () => addDevelopmentPerson({ storeId: developmentStore.id, name: "Auto Roster Crew Save", position: "Crew Person" }),
+      /Choose a position/,
+    );
+  } finally {
+    await prisma.staff.deleteMany({ where: { name: { in: ["Auto Roster Save", "Auto Roster Crew Save"] } } });
+  }
+
+  const autoStore = await prisma.store.findFirstOrThrow({ where: { number: { not: "05207" } } });
+  await prisma.employee.deleteMany({ where: { name: { startsWith: "Auto Roster" } } });
+  await prisma.staff.deleteMany({ where: { name: { startsWith: "Auto Roster" } } });
+  const autoEmployees = await Promise.all(
+    [
+      { storeId: developmentStore.id, name: "Auto Roster Swing", position: "Cert. Swing Mgr." },
+      { storeId: developmentStore.id, name: "Auto Roster Trainer", position: "Crew Trainer" },
+      { storeId: developmentStore.id, name: "Auto Roster Dept", position: "Dept Mgr III W/ Crew Punches" },
+      { storeId: developmentStore.id, name: "Auto Roster Crew", position: "Crew Person" },
+      { storeId: developmentStore.id, name: "Auto Roster Manual", position: "Cert. Swing Mgr." },
+      { storeId: autoStore.id, name: "Auto Roster Gm", position: "GM" },
+    ].map((row) => prisma.employee.create({ data: { ...row, source: "manual", active: true } })),
+  );
+  const manual = await prisma.staff.create({
+    data: {
+      storeId: developmentStore.id,
+      name: "Auto Roster Manual",
+      position: "General Manager",
+      rosterSource: "manual",
+      isTrainer: true,
+      qualified: true,
+      active: true,
+      isGm: true,
+    },
+  });
+  try {
+    const first = await syncTrainersFromEmployeeRoster();
+    assert.equal(first.added, 4);
+    assert.deepEqual(first.byStore, [
+      { store: "05207", added: 3 },
+      { store: autoStore.number, added: 1 },
+    ].sort((a, b) => a.store.localeCompare(b.store)));
+    const swing = await prisma.staff.findFirstOrThrow({ where: { name: "Auto Roster Swing" } });
+    assert.equal(swing.position, "Shift Manager");
+    assert.equal(swing.rosterSource, "roster");
+    assert.equal(swing.active, true);
+    assert.equal((await prisma.staff.findFirstOrThrow({ where: { name: "Auto Roster Trainer" } })).position, "Crew Trainer");
+    assert.equal((await prisma.staff.findFirstOrThrow({ where: { name: "Auto Roster Dept" } })).position, "Area Manager");
+    assert.equal((await prisma.staff.findFirstOrThrow({ where: { name: "Auto Roster Gm" } })).position, "General Manager");
+    assert.equal((await prisma.staff.findFirstOrThrow({ where: { name: "Auto Roster Gm" } })).isGm, true);
+    assert.equal(await prisma.staff.count({ where: { name: "Auto Roster Crew" } }), 0);
+    const kept = await prisma.staff.findUniqueOrThrow({ where: { id: manual.id } });
+    assert.equal(kept.position, "General Manager");
+    assert.equal(kept.rosterSource, "manual");
+    assert.equal(kept.active, true);
+    const again = await syncTrainersFromEmployeeRoster();
+    assert.equal(again.added, 0);
+    assert.equal(again.updated, 0);
+    assert.equal(again.removed, 0);
+    await prisma.employee.update({ where: { id: autoEmployees[0].id }, data: { position: "2nd Asst Mgr" } });
+    const retitled = await syncTrainersFromEmployeeRoster();
+    assert.equal(retitled.added, 0);
+    assert.equal(retitled.updated, 1);
+    assert.equal(retitled.removed, 0);
+    assert.equal((await prisma.staff.findFirstOrThrow({ where: { name: "Auto Roster Swing" } })).position, "Assistant Manager");
+    await prisma.employee.update({ where: { id: autoEmployees[1].id }, data: { active: false } });
+    const dropped = await syncTrainersFromEmployeeRoster();
+    assert.equal(dropped.removed, 1);
+    assert.equal((await prisma.staff.findFirstOrThrow({ where: { name: "Auto Roster Trainer" } })).active, false);
+    const rosterPage = await getRosterPage();
+    const home = rosterPage.stores.find((store) => store.number === "05207");
+    assert.equal(home?.trainers.some((person) => person.name === "Auto Roster Trainer"), false);
+    assert.equal(home?.removed.some((person) => person.name === "Auto Roster Trainer" && person.rosterSource === "roster"), true);
+    assert.equal(home?.trainers.some((person) => person.name === "Auto Roster Swing" && person.position === "Assistant Manager"), true);
+    assert.equal(await prisma.trainee.count({ where: { name: { startsWith: "Auto Roster" } } }), 0);
+    const keptAfter = await prisma.staff.findUniqueOrThrow({ where: { id: manual.id } });
+    assert.equal(keptAfter.position, "General Manager");
+    assert.equal(keptAfter.active, true);
+  } finally {
+    await prisma.staff.deleteMany({ where: { name: { startsWith: "Auto Roster" } } });
+    await prisma.employee.deleteMany({ where: { name: { startsWith: "Auto Roster" } } });
   }
 
   const signOffStore = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });
