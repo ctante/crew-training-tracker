@@ -1,7 +1,7 @@
 import { access, canViewEmployeeRoster, isFullAdmin, requireEmployeeRosterWriter, storeIdWhere, type Access } from "./access";
 import { prisma } from "./db";
 import { SESSION_COOKIE, verifySessionToken } from "./session";
-import { MAPPED_POSITIONS } from "./constants";
+import { MAPPED_POSITIONS, rosterTrainerPosition } from "./constants";
 import { parseCsv } from "./csv";
 import { normalizeStoreNumber } from "./format";
 
@@ -805,9 +805,10 @@ export async function refreshRosterPositions() {
   }
   const trainerRows = await prisma.staff.findMany({ where: { employeeId: { not: null } }, include: { employee: true } });
   for (const person of trainerRows) {
-    const next = person.employee?.position ?? "";
+    if (person.rosterSource !== "csv" || !person.active || !person.employee?.active) continue;
+    const next = rosterTrainerPosition(person.employee.position);
     if (!next || next === person.position) continue;
-    await prisma.staff.update({ where: { id: person.id }, data: { position: next } });
+    await prisma.staff.update({ where: { id: person.id }, data: { position: next, isGm: next === "General Manager" } });
     trainers += 1;
     note("trainer", person.name, person.position, next);
   }

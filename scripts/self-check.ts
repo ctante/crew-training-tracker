@@ -4,7 +4,7 @@ import { addCatalogModule, addSecondPath, bulkSignOff, commitImport, createTrain
 import { parseModuleLinks } from "../src/lib/drive";
 import { spanishTextUpdate } from "../src/lib/translate";
 import { getReports, listDate, reportCsv, reportPdf } from "../src/lib/reports";
-import { addEmployee, chooseDisplayName, employeeOnRosterList, isPlaceholderName, linkEmployees, listEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, rosterList, rosterNamesLikelySame, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
+import { addEmployee, chooseDisplayName, employeeOnRosterList, isPlaceholderName, linkEmployees, listEmployees, mapJobTitle, namesMatch, onActiveRoster, parseRosterCsv, refreshRosterPositions, rosterList, rosterNamesLikelySame, setEmployeeActive, syncEmployeeSnapshot, titleCasePersonName, uniqueNameMatches } from "../src/lib/employees";
 import { prisma } from "../src/lib/db";
 import { addDays, daysBetween, formatLongDate, parseLooseDate, selectReportStores, sessionWindow, todayIso } from "../src/lib/format";
 import { activeNavHref, navigationLabels } from "../src/lib/navigation";
@@ -2083,6 +2083,62 @@ Zed Unqualified,05207,Shift Manager,No
   } finally {
     await prisma.staff.deleteMany({ where: { name: { startsWith: "Position Fix" } } });
     await prisma.employee.deleteMany({ where: { name: { startsWith: "Position Fix" } } });
+  }
+
+  await prisma.staff.deleteMany({ where: { name: { startsWith: "Rewrite Check" } } });
+  await prisma.employee.deleteMany({ where: { name: { startsWith: "Rewrite Check" } } });
+  const rewriteManualEmployee = await prisma.employee.create({
+    data: { storeId: developmentStore.id, name: "Rewrite Check Manual", position: "Cert. Swing Mgr.", source: "manual", active: true },
+  });
+  const rewriteRosterEmployee = await prisma.employee.create({
+    data: { storeId: developmentStore.id, name: "Rewrite Check Roster", position: "Cert. Swing Mgr.", source: "manual", active: true },
+  });
+  const rewriteManual = await prisma.staff.create({
+    data: {
+      storeId: developmentStore.id,
+      name: "Rewrite Check Manual",
+      position: "General Manager",
+      rosterSource: "manual",
+      employeeId: rewriteManualEmployee.id,
+      active: true,
+      isTrainer: true,
+      qualified: true,
+      isGm: true,
+    },
+  });
+  const rewriteRoster = await prisma.staff.create({
+    data: {
+      storeId: developmentStore.id,
+      name: "Rewrite Check Roster",
+      position: "Shift Manager",
+      rosterSource: "roster",
+      employeeId: rewriteRosterEmployee.id,
+      active: true,
+      isTrainer: true,
+      qualified: true,
+    },
+  });
+  try {
+    await refreshRosterPositions();
+    await syncTrainersFromEmployeeRoster();
+    const manualKept = await prisma.staff.findUniqueOrThrow({ where: { id: rewriteManual.id } });
+    assert.equal(manualKept.position, "General Manager");
+    assert.equal(manualKept.rosterSource, "manual");
+    assert.equal(manualKept.active, true);
+    const rosterKept = await prisma.staff.findUniqueOrThrow({ where: { id: rewriteRoster.id } });
+    assert.equal(rosterKept.position, "Shift Manager");
+    assert.equal(rosterKept.rosterSource, "roster");
+    await refreshRosterPositions();
+    const secondTrainers = await syncTrainersFromEmployeeRoster();
+    assert.equal(secondTrainers.updated, 0);
+    assert.equal(secondTrainers.positionsFixed, 0);
+    const rosterAfter = await prisma.staff.findUniqueOrThrow({ where: { id: rewriteRoster.id } });
+    assert.equal(rosterAfter.position, "Shift Manager");
+    assert.equal(rosterAfter.rosterSource, "roster");
+    assert.equal(rosterAfter.isGm, false);
+  } finally {
+    await prisma.staff.deleteMany({ where: { name: { startsWith: "Rewrite Check" } } });
+    await prisma.employee.deleteMany({ where: { name: { startsWith: "Rewrite Check" } } });
   }
 
   const signOffStore = await prisma.store.findUniqueOrThrow({ where: { number: "05207" } });
