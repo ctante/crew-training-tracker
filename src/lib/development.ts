@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import sheet from "./development-sheet.json";
 import { access, allows, assertPermission, isFullAdmin, seesStoreId, visibleStoreNumbers, type Access } from "./access";
-import { canonicalTrainerPosition, compareTrainers, developmentPosition, rosterTrainerPosition } from "./constants";
+import { TRAINER_POSITION_ORDER, canonicalTrainerPosition, compareTrainers, developmentPosition, rosterTrainerPosition } from "./constants";
 import { parseCsv, toCsv } from "./csv";
 import { renderReportPdf, reportPdfSections } from "./pdf-report";
 import { listDate } from "./reports";
@@ -930,6 +930,7 @@ export async function syncTrainersFromEmployeeRoster() {
   let added = 0;
   let updated = 0;
   let removed = 0;
+  let positionsFixed = 0;
   const nameCount = new Map<string, number>();
   for (const employee of employees) {
     const key = `${employee.storeId}\n${personKey(employee.name)}`;
@@ -1020,10 +1021,32 @@ export async function syncTrainersFromEmployeeRoster() {
     removed += 1;
   }
 
+  const validPosition = new Set<string>(TRAINER_POSITION_ORDER);
+  for (const person of staff) {
+    if (!person.active) continue;
+    const employee = person.employeeId ? employees.find((row) => row.id === person.employeeId) : undefined;
+    const fromEmployee = employee?.active ? rosterTrainerPosition(employee.position) : null;
+    const valid = validPosition.has(person.position);
+    const next = !valid
+      ? fromEmployee ?? rosterTrainerPosition(person.position)
+      : person.rosterSource === "csv" && fromEmployee && fromEmployee !== person.position
+        ? fromEmployee
+        : null;
+    if (!next || next === person.position) continue;
+    await prisma.staff.update({
+      where: { id: person.id },
+      data: { position: next, isGm: next === "General Manager" },
+    });
+    person.position = next;
+    person.isGm = next === "General Manager";
+    positionsFixed += 1;
+  }
+
   return {
     added,
     updated,
     removed,
+    positionsFixed,
     byStore: [...addedByStore.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([store, count]) => ({ store, added: count })),
   };
 }
