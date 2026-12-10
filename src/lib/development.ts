@@ -915,7 +915,10 @@ export async function deactivateDevelopmentPerson(id: string) {
   if (!current) throw new Error("That person is not on the roster.");
   if (!seesStoreId(who, current.storeId)) throw new Error("Choose a restaurant you can open.");
   if (!current.active) return current;
-  return prisma.staff.update({ where: { id: current.id }, data: { active: false } });
+  return prisma.staff.update({
+    where: { id: current.id },
+    data: current.rosterSource === "roster" ? { active: false, rosterSource: "manual" } : { active: false },
+  });
 }
 
 export async function syncTrainersFromEmployeeRoster() {
