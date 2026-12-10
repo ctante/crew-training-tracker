@@ -80,16 +80,47 @@ export const TRAINER_MANAGER_LABEL = {
   es: "Entrenador / Gerente",
 } as const;
 
-export function canonicalTrainerPosition(position: string): string {
-  const key = position.trim().toLowerCase();
-  if (!key) return "";
-  return TRAINER_POSITION_ALIASES[key] ?? position.trim();
+export type TrainerPosition = (typeof TRAINER_POSITION_ORDER)[number];
+
+function rosterTitleKey(position: string) {
+  return position
+    .trim()
+    .toUpperCase()
+    .replace(/\./g, "")
+    .replace(/[^A-Z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-export function developmentPosition(position: string): (typeof DEVELOPMENT_POSITIONS)[number]["value"] | null {
-  const canonical = canonicalTrainerPosition(position);
-  const match = DEVELOPMENT_POSITIONS.find((item) => item.value === canonical);
-  return match?.value ?? null;
+const BELOW_CREW_TRAINER = new Set([
+  "CREW",
+  "CREW PERSON",
+  "CREW MEMBER",
+  "MAINTENANCE",
+  "PRIMARY MAIN PERSON",
+  "BACKUP MAINTENANCE PERSON",
+]);
+
+// One mapping from a stored roster job title to a trainer position.
+// Crew titles and anything else unrecognized stay unmapped.
+export function rosterTrainerPosition(position: string): TrainerPosition | null {
+  const key = rosterTitleKey(position);
+  if (!key || BELOW_CREW_TRAINER.has(key)) return null;
+  if (key === "GM" || (/\bGEN(?:ERAL)?\b/.test(key) && /\b(?:MGR|MANAGER)\b/.test(key))) return "General Manager";
+  if (/\b(?:1ST|2ND|FIRST|SECOND)\b/.test(key) && /\b(?:ASST|ASSISTANT)\b/.test(key)) return "Assistant Manager";
+  if (/\b(?:ASST|ASSISTANT)\b/.test(key) && /\b(?:MGR|MANAGER)\b/.test(key)) return "Assistant Manager";
+  if (/\b(?:SWING|SHIFT)\b/.test(key) && /\b(?:MGR|MANAGER)\b/.test(key)) return "Shift Manager";
+  if (/\b(?:DEPT|DEPARTMENT|AREA)\b/.test(key) && /\b(?:MGR|MANAGER|LEADER)\b/.test(key)) return "Area Manager";
+  if (/\bCREW\b/.test(key) && /\bTRAINER\b/.test(key)) return "Crew Trainer";
+  return TRAINER_POSITION_ALIASES[key.toLowerCase()] ?? null;
+}
+
+export function canonicalTrainerPosition(position: string): string {
+  return rosterTrainerPosition(position) ?? position.trim();
+}
+
+export function developmentPosition(position: string): TrainerPosition | null {
+  return rosterTrainerPosition(position);
 }
 
 export function trainerPositionRank(position: string): number {

@@ -580,11 +580,11 @@ async function correctRosterNames(storeIds: string[]) {
     }
     const staffPairs = uniqueNameMatches(store.staff, store.employees);
     for (const pair of staffPairs.pairs) {
-      const same = pair.left.employeeId === pair.right.id && pair.left.name === pair.right.name && pair.left.position === pair.right.position;
+      const same = pair.left.employeeId === pair.right.id && pair.left.name === pair.right.name;
       if (same) continue;
       await prisma.staff.update({
         where: { id: pair.left.id },
-        data: { employeeId: pair.right.id, name: pair.right.name, position: pair.right.position },
+        data: { employeeId: pair.right.id, name: pair.right.name },
       });
       corrected += 1;
       corrections.push({ store: store.number, kind: "trainer", fromName: pair.left.name, toName: pair.right.name, position: pair.right.position, note: "" });

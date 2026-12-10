@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { fieldClass } from "@/components/ui";
+import { rosterTrainerPosition } from "@/lib/constants";
 
 type Suggestion = { id: string; name: string; position: string; storeId: string; storeNumber: string };
 
@@ -10,11 +11,13 @@ export function EmployeeNameField({
   positionField,
   defaultValue = "",
   label = "Name",
+  onPerson,
 }: {
   storeField?: string;
   positionField?: string;
   defaultValue?: string;
   label?: string;
+  onPerson?: (person: Suggestion) => void;
 }) {
   const [value, setValue] = useState(defaultValue);
   const [items, setItems] = useState<Suggestion[]>([]);
@@ -48,13 +51,15 @@ export function EmployeeNameField({
       const store = form.elements.namedItem(storeField);
       if (store instanceof HTMLSelectElement && !store.value) store.value = person.storeId;
     }
-    if (positionField) {
-      const position = form.elements.namedItem(positionField);
-      if (position instanceof HTMLSelectElement && !position.value && [...position.options].some((option) => option.value === person.position)) {
-        position.value = person.position;
-      }
-      if (position instanceof HTMLInputElement && !position.value) position.value = person.position;
+    onPerson?.(person);
+    if (onPerson || !positionField) return;
+    const mapped = rosterTrainerPosition(person.position);
+    if (!mapped) return;
+    const position = form.elements.namedItem(positionField);
+    if (position instanceof HTMLSelectElement && !position.value && [...position.options].some((option) => option.value === mapped)) {
+      position.value = mapped;
     }
+    if (position instanceof HTMLInputElement && !position.value) position.value = mapped;
   }
 
   return (

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import sheet from "./development-sheet.json";
 import { access, allows, assertPermission, isFullAdmin, seesStoreId, visibleStoreNumbers, type Access } from "./access";
-import { canonicalTrainerPosition, compareTrainers, developmentPosition } from "./constants";
+import { canonicalTrainerPosition, compareTrainers, developmentPosition, rosterTrainerPosition } from "./constants";
 import { parseCsv, toCsv } from "./csv";
 import { renderReportPdf, reportPdfSections } from "./pdf-report";
 import { listDate } from "./reports";
@@ -915,7 +915,117 @@ export async function deactivateDevelopmentPerson(id: string) {
   if (!current) throw new Error("That person is not on the roster.");
   if (!seesStoreId(who, current.storeId)) throw new Error("Choose a restaurant you can open.");
   if (!current.active) return current;
-  return prisma.staff.update({ where: { id: current.id }, data: { active: false } });
+  return prisma.staff.update({
+    where: { id: current.id },
+    data: current.rosterSource === "roster" ? { active: false, rosterSource: "manual" } : { active: false },
+  });
+}
+
+export async function syncTrainersFromEmployeeRoster() {
+  const employees = await prisma.employee.findMany({
+    include: { store: { select: { number: true } } },
+  });
+  const staff = await prisma.staff.findMany();
+  const addedByStore = new Map<string, number>();
+  let added = 0;
+  let updated = 0;
+  let removed = 0;
+  const nameCount = new Map<string, number>();
+  for (const employee of employees) {
+    const key = `${employee.storeId}\n${personKey(employee.name)}`;
+    nameCount.set(key, (nameCount.get(key) ?? 0) + 1);
+  }
+  const touched = new Set<string>();
+
+  function rosterStaffFor(employee: { id: string; storeId: string; name: string }) {
+    const linked = staff.filter((person) => person.employeeId === employee.id && person.rosterSource === "roster");
+    if (linked.length === 1) return linked[0];
+    const key = personKey(employee.name);
+    const named = staff.filter(
+      (person) => person.storeId === employee.storeId && person.rosterSource === "roster" && personKey(person.name) === key,
+    );
+    return named.length === 1 ? named[0] : undefined;
+  }
+
+  function manualMatch(employee: { id: string; storeId: string; name: string }) {
+    const key = personKey(employee.name);
+    return staff.some(
+      (person) =>
+        person.rosterSource !== "roster" &&
+        (person.employeeId === employee.id || (person.storeId === employee.storeId && personKey(person.name) === key)),
+    );
+  }
+
+  for (const employee of employees) {
+    if (!personKey(employee.name)) continue;
+    const ambiguous = (nameCount.get(`${employee.storeId}\n${personKey(employee.name)}`) ?? 0) > 1;
+    const linkedRoster = staff.some((person) => person.employeeId === employee.id && person.rosterSource === "roster");
+    if (manualMatch(employee)) continue;
+    if (ambiguous && !linkedRoster) continue;
+    const mapped = rosterTrainerPosition(employee.position);
+    const target = rosterStaffFor(employee);
+    if (!employee.active || !mapped) {
+      if (target?.active) {
+        await prisma.staff.update({ where: { id: target.id }, data: { active: false } });
+        target.active = false;
+        removed += 1;
+      }
+      if (target) touched.add(target.id);
+      continue;
+    }
+    const data = {
+      name: employee.name.trim().replace(/\s+/g, " ").slice(0, 80),
+      position: mapped,
+      isGm: mapped === "General Manager",
+      isTrainer: true,
+      qualified: true,
+      active: true,
+      employeeId: employee.id,
+    };
+    if (!target) {
+      const created = await prisma.staff.create({
+        data: { storeId: employee.storeId, rosterSource: "roster", isSample: false, ...data },
+      });
+      staff.push(created);
+      touched.add(created.id);
+      added += 1;
+      addedByStore.set(employee.store.number, (addedByStore.get(employee.store.number) ?? 0) + 1);
+      continue;
+    }
+    touched.add(target.id);
+    const changed =
+      target.name !== data.name ||
+      target.position !== data.position ||
+      target.isGm !== data.isGm ||
+      !target.active ||
+      target.employeeId !== data.employeeId ||
+      !target.isTrainer ||
+      !target.qualified;
+    if (!changed) continue;
+    await prisma.staff.update({ where: { id: target.id }, data });
+    Object.assign(target, data);
+    updated += 1;
+  }
+
+  for (const person of staff) {
+    if (person.rosterSource !== "roster" || !person.active || touched.has(person.id)) continue;
+    const employee = person.employeeId ? employees.find((row) => row.id === person.employeeId) : undefined;
+    const named = employees.filter((row) => row.storeId === person.storeId && personKey(row.name) === personKey(person.name));
+    if (!employee && named.length > 1) continue;
+    const match = employee ?? (named.length === 1 ? named[0] : undefined);
+    const mapped = match ? rosterTrainerPosition(match.position) : null;
+    if (match?.active && mapped) continue;
+    await prisma.staff.update({ where: { id: person.id }, data: { active: false } });
+    person.active = false;
+    removed += 1;
+  }
+
+  return {
+    added,
+    updated,
+    removed,
+    byStore: [...addedByStore.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([store, count]) => ({ store, added: count })),
+  };
 }
 
 export async function restoreDevelopmentPerson(id: string) {
